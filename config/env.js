@@ -1,0 +1,60 @@
+require('dotenv').config({ quiet: true });
+const { readFileSync } = require('node:fs');
+
+const production = process.env.NODE_ENV === 'production';
+
+function required(name) {
+    const value = process.env[name];
+    if (!value) throw new Error(name + ' is required');
+    return value;
+}
+
+function port(value, fallback) {
+    const number = Number(value || fallback);
+    if (!Number.isInteger(number) || number < 1 || number > 65535) {
+        throw new Error('Invalid TCP port');
+    }
+    return number;
+}
+
+const originValue = required('APP_ORIGIN');
+const origin = URL.parse(originValue);
+if (!origin || origin.origin !== originValue || !['http:', 'https:'].includes(origin.protocol) ||
+    (production && origin.protocol !== 'https:')) {
+    throw new Error('APP_ORIGIN must be an origin and must use HTTPS in production');
+}
+
+const jwtSecret = required('JWT_SECRET');
+if (Buffer.byteLength(jwtSecret) < 32) throw new Error('JWT_SECRET must be at least 32 bytes');
+
+const databaseHost = required('DB_HOST');
+const databaseTLS = process.env.DB_TLS === 'true';
+if (production && !databaseTLS) throw new Error('Production MySQL requires DB_TLS=true');
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
+    throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5');
+}
+
+module.exports = {
+    production,
+    host: process.env.HOST || '127.0.0.1',
+    port: port(process.env.PORT, 5002),
+    origin: origin.origin,
+    trustProxyHops,
+    jwtSecret,
+    database: {
+        host: databaseHost,
+        port: port(process.env.DB_PORT, 3307),
+        user: required('DB_USER'),
+        password: required('DB_PASSWORD'),
+        database: required('DB_NAME'),
+        ssl: databaseTLS ? {
+            ca: process.env.DB_CA_FILE ? readFileSync(process.env.DB_CA_FILE) : undefined,
+            rejectUnauthorized: true,
+            verifyIdentity: true,
+        } : undefined,
+        serverPublicKey: process.env.DB_PUBLIC_KEY_FILE
+            ? readFileSync(process.env.DB_PUBLIC_KEY_FILE) : undefined,
+        allowPublicKeyRetrieval: !production && ['127.0.0.1', '::1'].includes(databaseHost),
+    },
+};

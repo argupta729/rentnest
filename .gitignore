@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+playwright-report/
+test-results/
+.rentnest-runtime/
+*.log
+.DS_Store

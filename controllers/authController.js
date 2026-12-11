@@ -1,62 +1,64 @@
-const db = require('../config/db');
+const { randomBytes } = require('node:crypto');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
+const pool = require('../config/db');
+const { startSession, clearSession } = require('../middleware/session');
 
-// 1. SIGNUP LOGIC
+const workFactor = 12;
+const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString('hex'), workFactor);
+
+function credentials(body) {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
+        !password || Buffer.byteLength(password) > 72) return null;
+    return { email, password };
+}
+
 exports.register = async (req, res) => {
-    try {
-        const { name, email, password, role } = req.body;
-
-        // Password ko encrypt (hash) karna
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
-
-        // Database mein insert karna
-        const sql = "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)";
-        await db.query(sql, [name, email, hashedPassword, role || 'tenant']);
-
-        res.status(201).json({ success: true, message: "User registered successfully!" });
-    } catch (error) {
-        res.status(500).json({ success: false, message: "Email already exists or server error." });
+    const input = credentials(req.body);
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const role = req.body?.role ?? 'tenant';
+    if (!input || !name || name.length > 80 || input.password.length < 12 ||
+        !['tenant', 'owner'].includes(role)) {
+        return res.status(400).json({
+            message: 'Enter a name, valid email, supported account type and a password of at least 12 characters and at most 72 bytes.',
+        });
     }
+    try {
+        const hash = await bcrypt.hash(input.password, workFactor);
+        await pool.execute(
+            'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+            [name, input.email, hash, role]
+        );
+    } catch (error) {
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({ message: 'This email already has an account.' });
+        }
+        throw error;
+    }
+    res.status(201).json({ message: 'Account created. You can sign in now.' });
 };
 
-// 2. LOGIN LOGIC
 exports.login = async (req, res) => {
-    try {
-        const { email, password } = req.body;
+    const input = credentials(req.body);
+    if (!input) return res.status(400).json({ message: 'Enter a valid email and password.' });
+    const [[record]] = await pool.execute(
+        'SELECT id, name, email, password, role FROM users WHERE email = ?', [input.email]
+    );
+    const valid = await bcrypt.compare(input.password, record?.password || dummyPasswordHash);
+    if (!record || !valid) return res.status(401).json({ message: 'Email or password is incorrect.' });
+    const { id, name, email, role } = record;
+    const user = { id, name, email, role };
+    const csrfToken = await startSession(user, res);
+    res.json({ user, csrfToken });
+};
 
-        // Check karna ki user exist karta hai ya nahi
-        const [users] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
-        if (users.length === 0) {
-            return res.status(400).json({ success: false, message: "Invalid email or password" });
-        }
+exports.session = (req, res) => {
+    res.json({ user: req.user, csrfToken: req.session.csrf });
+};
 
-        const user = users[0];
-
-        // Password match karna (purane plain text password ke liye fallback aur naye hashed ke liye bcrypt)
-        // Note: Hum yahan assume kar rahe hain ki naye passwords hashed hain.
-        const isMatch = await bcrypt.compare(password, user.password);
-        
-        if (!isMatch) {
-            return res.status(400).json({ success: false, message: "Invalid email or password" });
-        }
-
-        // JWT Token Generate karna (Isme user ki ID aur Role chupa hota hai)
-        const token = jwt.sign(
-            { id: user.id, role: user.role }, 
-            process.env.JWT_SECRET, 
-            { expiresIn: '1d' } // Token 1 din mein expire ho jayega
-        );
-
-        res.json({ 
-            success: true, 
-            message: "Logged in successfully!",
-            token: token,
-            user: { id: user.id, name: user.name, email: user.email, role: user.role }
-        });
-
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
-    }
+exports.logout = async (req, res) => {
+    await pool.execute('DELETE FROM sessions WHERE id = ?', [req.session.id]);
+    clearSession(res);
+    res.sendStatus(204);
 };

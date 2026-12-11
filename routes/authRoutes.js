@@ -1,11 +1,23 @@
-const express = require('express');
-const router = express.Router();
-const { register, login } = require('../controllers/authController');
+const router = require('express').Router();
+const { rateLimit } = require('express-rate-limit');
+const auth = require('../controllers/authController');
+const { sameOrigin, requireSession, requireCsrf } = require('../middleware/session');
 
-// Jab koi '/register' par POST request bhejega, toh controller ka register function chalega
-router.post('/register', register);
+const authLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { message: 'Too many attempts. Please try again later.' },
+});
 
-// Jab koi '/login' par POST request bhejega, toh controller ka login function chalega
-router.post('/login', login);
+router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
+router.post('/register', sameOrigin, authLimit, auth.register);
+router.post('/login', sameOrigin, authLimit, auth.login);
+router.get('/session', requireSession, auth.session);
+router.post('/logout', sameOrigin, requireSession, requireCsrf, auth.logout);
 
 module.exports = router;
