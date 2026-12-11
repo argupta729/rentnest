@@ -2,6 +2,39 @@
 
 RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood and filter by rent, bedrooms, property type and furnishing. Tenants save homes and send rental inquiries. Owners manage listings, see real listing and inquiry counts, and reply through a private inbox.
 
+![RentNest homepage with rental search and city links](docs/screenshots/homepage.jpg)
+
+## Screenshots
+
+These views were captured from a running RentNest instance using synthetic listings, accounts, and messages.
+
+<details>
+<summary>Catalogue and property details</summary>
+
+![Catalogue with search, filters, and four rental listings](docs/screenshots/catalogue.jpg)
+
+![The Courtyard House listing with rent, furnishing, and amenities](docs/screenshots/property-details.jpg)
+
+</details>
+
+<details>
+<summary>Tenant and owner dashboards</summary>
+
+![Tenant dashboard with a saved home and a link to inquiry history](docs/screenshots/tenant-dashboard.jpg)
+
+![Owner dashboard with publication controls and counts derived from listing and inquiry records](docs/screenshots/owner-dashboard.jpg)
+
+</details>
+
+<details>
+<summary>Rental inquiry and reply</summary>
+
+![Owner inbox with a viewing request and a reply form](docs/screenshots/owner-inquiry.jpg)
+
+![Tenant inquiry history showing the original request and the owner's reply](docs/screenshots/tenant-inquiry.jpg)
+
+</details>
+
 ## Run locally
 
 Install Node.js 24, npm and Docker with Compose. Use `http://127.0.0.1:5174` in the browser. The API binds to loopback on port 5002 and MySQL binds to loopback on 3307.
@@ -89,6 +122,12 @@ Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/pr
 
 Migrations `005` and `006` add the features and inquiry tables without replacing existing listing rows. Furnishing remains unspecified for older listings until an owner sets it. The inquiry table enforces unique property and tenant pairs and foreign keys to both records.
 
+## Security
+
+- Passwords are hashed with bcrypt. Sessions use an HttpOnly cookie and can be revoked on logout. Production requires HTTPS, uses a Secure cookie, and verifies the MySQL TLS certificate.
+- The API checks session, role, and listing ownership on protected actions. Tenant saves and inquiry history are scoped to the signed-in tenant. Owners can read and reply to inquiries for their own listings.
+- Writes check the request origin and, for authenticated actions, the session's CSRF token. Login and write routes have rate limits, and SQL values are parameterized.
+
 ## Verification
 
 ```sh
@@ -118,5 +157,7 @@ The first RentNest commit contains a prior JWT signing secret. The local replace
 ## Credits
 
 RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. The project owner confirmed permission to adapt and publish the team code and assets in this repository on December 11, 2026.
+
+The verified MVP baseline is `f21fe81`. The refinement in `566ceb5` added inquiries and replies, furnishing and amenities, advanced catalogue filters, paginated dashboards, and owner statistics backed by database records.
 
 Local photos illustrate synthetic listings and are provided under the [Unsplash License](https://unsplash.com/license). Sources are [hero](https://images.unsplash.com/photo-1600607687939-ce8a6c25118c), [courtyard](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0), [lightwell](https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3), [studio](https://images.unsplash.com/photo-1616486338812-3dadae4b4ace), and [terrace](https://images.unsplash.com/photo-1600607687920-4e2a09cf159d).
