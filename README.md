@@ -1,0 +1,98 @@
+# RentNest
+
+RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood. Owners create, edit, publish and unpublish their listings. Tenants save homes and revisit them in their dashboard.
+
+## Run locally
+
+Install Node.js 24, npm and Docker with Compose. Use `http://localhost:5174` in the browser. The API binds to loopback on port 5002 and MySQL binds to loopback on 3307.
+
+```sh
+npm ci --ignore-scripts
+npm ci --prefix rentnest-frontend --ignore-scripts
+npm run setup
+npm run dev
+```
+
+`npm run setup` creates an ignored `.env`, starts the project-scoped `rentnest-placement` MySQL 8.4 service, migrates `rentnest_db`, and adds synthetic listings. The Compose initializer creates `rentnest_test` in the same dedicated local server. Running setup again retains the local credentials and data. To reuse the workspace-local native MySQL instance, run `npm run env`, `npm run migrate`, `npm run seed`, and `npm run dev` with the native instance running on 3307.
+
+### Demo
+
+- Open **Find a home** and search for Bengaluru or filter by property type.
+- Sign in with `owner@rentnest.example` and create, edit or unpublish a listing under **My listings**.
+- Sign out. Sign in with `tenant@rentnest.example`, save a published listing, and remove it from **Saved homes**.
+
+Both synthetic demo accounts use the generated `DEMO_PASSWORD` in the local `.env`. Read it locally when signing in. Use separate accounts for owner and tenant during testing. The seed command is disabled in production.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser · React + Vite"]
+    API["Express · routes and controllers"]
+    Session["Session, CSRF and role checks"]
+    DB[("MySQL 8.4")]
+    Browser -->|"Same-origin /api · session cookie"| API
+    API --> Session
+    API -->|"Parameterized queries"| DB
+    Session -->|"Revocable session lookup"| DB
+```
+
+```mermaid
+erDiagram
+    USERS ||--o{ PROPERTIES : owns
+    USERS ||--o{ SAVED_PROPERTIES : saves
+    PROPERTIES ||--o{ SAVED_PROPERTIES : appears_in
+    USERS ||--o{ SESSIONS : authenticates
+    USERS {
+        int id PK
+        varchar email UK
+        enum role
+    }
+    PROPERTIES {
+        int id PK
+        int owner_id FK
+        decimal rent
+        boolean published
+    }
+    SAVED_PROPERTIES {
+        int user_id PK,FK
+        int property_id PK,FK
+    }
+    SESSIONS {
+        char id PK
+        int user_id FK
+        timestamp expires_at
+    }
+```
+
+Public reads use `GET /api/properties` and `GET /api/properties/:id`. The catalogue supports `q`, `city`, `property_type`, and `page`. Auth routes are under `/api/auth` for registration, login, session lookup and logout. Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/properties/saved` and `/api/properties/saved/:id`. Cookie-authenticated writes require the configured `Origin` and the per-session `X-CSRF-Token`.
+
+## Verification
+
+```sh
+npm run lint
+npm run build
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm audit --audit-level=moderate
+npm audit --prefix rentnest-frontend --audit-level=moderate
+```
+
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Stop your RentNest development processes before running browser tests. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. The tests use synthetic accounts, clean up their own data, and exercise the owner and tenant flow, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs these checks plus a redacted scan of the release tree.
+
+## Production deployment
+
+1. Provision a separate MySQL 8.4 database on private networking. Use a migration account for DDL and a runtime account with only the required data access. Avoid granting production access to `rentnest_test`.
+2. Set `NODE_ENV=production`, the exact HTTPS `APP_ORIGIN`, and a new `JWT_SECRET` of at least 32 bytes. Set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_TLS=true`. Use `DB_CA_FILE` when the database uses a private CA. Store secrets in the deployment environment.
+3. Install both dependency trees with `npm ci --ignore-scripts` and `npm ci --prefix rentnest-frontend --include=dev --ignore-scripts`. Run `npm run build`, then run `npm run migrate` with the migration account. Start the API with `npm start` using the runtime account. Express serves the built frontend and API from the same origin.
+4. Put the app behind a trusted HTTPS reverse proxy. Bind to loopback if the proxy runs on the same host. Set `HOST=0.0.0.0` only when the hosting network requires it, with network controls that restrict direct access. Set `TRUST_PROXY_HOPS` to the exact trusted hop count and configure the edge to strip untrusted forwarded headers. Check `/api/ready` before directing traffic to a new deployment.
+5. Smoke-test deep links, sign-in and listing writes over HTTPS. Back up MySQL before release. Keep the prior build available for rollback and plan any database restore separately.
+
+The first RentNest commit contains a prior JWT signing secret. The local replacement was generated independently. If any hosted service still uses the old signing key or credentials from team configuration examples, rotate those values in the host and invalidate existing sessions. Treat older clones and history as potentially containing those values.
+
+## Credits
+
+RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. Reuse permission was confirmed before integration.
+
+Local photos illustrate synthetic listings and are provided under the [Unsplash License](https://unsplash.com/license). Sources are [hero](https://images.unsplash.com/photo-1600607687939-ce8a6c25118c), [courtyard](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0), [lightwell](https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3), [studio](https://images.unsplash.com/photo-1616486338812-3dadae4b4ace), and [terrace](https://images.unsplash.com/photo-1600607687920-4e2a09cf159d).

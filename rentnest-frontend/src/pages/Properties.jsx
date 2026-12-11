@@ -1,64 +1,111 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { api } from '../api'
+import { useSession } from '../session'
+import PropertyCard from '../components/PropertyCard'
+import { Empty, Failure, Loading } from '../components/Feedback'
 
-function Properties() {
-    // State variables: Ek data store karne ke liye, dusra loading spinner ke liye
-    const [properties, setProperties] = useState([]);
-    const [loading, setLoading] = useState(true);
+const types = ['Apartment', 'House', 'Studio', 'Villa']
 
-    // useEffect tab chalta hai jab page load hota hai
-    useEffect(() => {
-        // Node.js Backend (Port 5000) ko request bhej rahe hain
-        axios.get('http://localhost:5000/api/properties')
-            .then((response) => {
-                setProperties(response.data.data); // Backend se aaya data state mein daala
-                setLoading(false);
-            })
-            .catch((error) => {
-                console.error("Error fetching data: ", error);
-                setLoading(false);
-            });
-    }, []);
+function Filters({ params, onFilter }) {
+  const query = params.get('q') || ''
+  const city = params.get('city') || ''
+  const type = params.get('property_type') || ''
 
-    // Agar data aane mein time lag raha hai, toh Loading dikhayenge
-    if (loading) {
-        return <div className="spinner-border text-primary mt-5" role="status"><span className="visually-hidden">Loading...</span></div>;
+  function submit(event) {
+    event.preventDefault()
+    const filters = new URLSearchParams()
+    for (const [key, value] of new FormData(event.currentTarget)) {
+      if (value.trim()) filters.set(key, value.trim())
     }
+    onFilter(filters)
+  }
 
-    return (
-        <div className="container mt-4 text-start">
-            <h2 className="mb-4 text-primary fw-bold">Available Properties</h2>
-            
-            <div className="row">
-                {properties.length === 0 ? (
-                    <div className="alert alert-warning">No properties found. Be the first to add one!</div>
-                ) : (
-                    // Array.map() use karke har property ke liye ek Card bana rahe hain
-                    properties.map((property) => (
-                        <div className="col-md-4 mb-4" key={property.id}>
-                            <div className="card shadow-sm h-100 border-0">
-                                {/* Dummy image laga rahe hain jab tak original na ho */}
-                                <img 
-                                    src={`https://via.placeholder.com/400x250?text=${property.title.replace(' ', '+')}`} 
-                                    className="card-img-top rounded-top" 
-                                    alt="Property" 
-                                />
-                                <div className="card-body">
-                                    <h5 className="card-title fw-bold">{property.title}</h5>
-                                    <p className="card-text text-muted mb-2">📍 {property.location}</p>
-                                    <p className="card-text text-truncate">{property.description}</p>
-                                    <h5 className="text-success fw-bold">₹{property.rent} <span className="fs-6 text-muted fw-normal">/ month</span></h5>
-                                </div>
-                                <div className="card-footer bg-white border-0 pb-3 pt-0">
-                                    <button className="btn btn-outline-primary w-100">Contact Owner</button>
-                                </div>
-                            </div>
-                        </div>
-                    ))
-                )}
-            </div>
-        </div>
-    );
+  return <form className="filter-bar" onSubmit={submit}>
+    <label>Search <input name="q" placeholder="Title or neighbourhood" maxLength="100" defaultValue={query} /></label>
+    <label>City <input name="city" placeholder="Any city" maxLength="80" defaultValue={city} /></label>
+    <label>Property type <select name="property_type" defaultValue={type}>
+      <option value="">All property types</option>
+      {types.map(value => <option key={value}>{value}</option>)}
+    </select></label>
+    <button className="button button-primary">Apply filters</button>
+  </form>
 }
 
-export default Properties;
+export default function Properties() {
+  const { user, write } = useSession()
+  const [params, setParams] = useSearchParams()
+  const urlParams = params.toString()
+  const [results, setResults] = useState(null)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [saved, setSaved] = useState([])
+  const [savedError, setSavedError] = useState('')
+  const tenantId = user?.role === 'tenant' ? user.id : null
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api('/properties?' + urlParams, { signal: controller.signal }).then(data => {
+      setResults({ data, urlParams, retry })
+      setError('')
+    }).catch(err => {
+      if (err.name !== 'AbortError') setError({ message: err.message, urlParams, retry })
+    })
+    return () => controller.abort()
+  }, [urlParams, retry])
+
+  useEffect(() => {
+    if (!tenantId) return
+    const controller = new AbortController()
+    api('/properties/saved', { signal: controller.signal }).then(result => {
+      setSaved(result.data.map(property => property.id))
+      setSavedError('')
+    }).catch(err => {
+      if (err.name !== 'AbortError') setSavedError('Saved homes could not be loaded.')
+    })
+    return () => controller.abort()
+  }, [tenantId, retry])
+
+  async function save(id, currentlySaved) {
+    await write('/properties/saved/' + id, currentlySaved ? 'DELETE' : 'PUT')
+    setSaved(ids => currentlySaved ? ids.filter(savedId => savedId !== id) : [...ids, id])
+  }
+
+  function page(number) {
+    const next = new URLSearchParams(params)
+    if (number === 1) next.delete('page')
+    else next.set('page', number)
+    setParams(next)
+  }
+
+  const failure = error?.urlParams === urlParams && error?.retry === retry ? error.message : ''
+  const result = results?.urlParams === urlParams && results?.retry === retry ? results.data : null
+  const pages = result ? Math.ceil(result.total / result.perPage) : 0
+
+  return <section className="shell page-section">
+    <div className="page-heading">
+      <p className="eyebrow">Rental catalogue</p>
+      <h1>Explore <em>homes.</em></h1>
+    </div>
+    <Filters key={urlParams} params={params} onFilter={setParams} />
+    {savedError && tenantId && <Failure message={savedError} retry={() => setRetry(value => value + 1)} />}
+    {failure ? <Failure message={failure} retry={() => setRetry(value => value + 1)} />
+      : !result ? <Loading>Finding homes…</Loading>
+      : result.data.length === 0 ? <Empty>
+          <p>No homes match these filters.</p>
+          <button className="button button-outline" onClick={() => setParams({})}>Clear filters</button>
+        </Empty>
+      : <>
+          <p className="results-count" role="status">{result.total} {result.total === 1 ? 'home' : 'homes'} available</p>
+          <div className="property-grid">
+            {result.data.map(property => <PropertyCard key={property.id} property={property}
+              onSave={tenantId && !savedError ? save : undefined} saved={saved.includes(property.id)} />)}
+          </div>
+          {pages > 1 && <nav className="pagination" aria-label="Browse result pages">
+            <button className="button button-outline" disabled={result.page <= 1} onClick={() => page(result.page - 1)}>Previous</button>
+            <span>Page {result.page} of {pages}</span>
+            <button className="button button-outline" disabled={result.page >= pages} onClick={() => page(result.page + 1)}>Next</button>
+          </nav>}
+        </>}
+  </section>
+}

@@ -1,0 +1,6 @@
+# Roadmap
+
+1. Foundation — isolated database, credentials, migrations, dependency and port checks.
+2. Integration — authenticated catalogue, owner listing controls and tenant saves.
+3. Quality — responsive UI, asset provenance and browser verification.
+4. Release — clean setup, CI, security checks and documentation before December 14 at 11:59 PM IST.

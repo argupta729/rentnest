@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS properties (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    owner_id INT UNSIGNED NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    description VARCHAR(2000) NOT NULL,
+    rent DECIMAL(10,2) NOT NULL,
+    city VARCHAR(80) NOT NULL,
+    location VARCHAR(120) NOT NULL,
+    property_type ENUM('Apartment', 'House', 'Studio', 'Villa') NOT NULL,
+    bedrooms TINYINT UNSIGNED NOT NULL,
+    area_sqft INT UNSIGNED NOT NULL,
+    image VARCHAR(500),
+    published BOOLEAN NOT NULL DEFAULT TRUE,
+    demo_key VARCHAR(60) UNIQUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT property_owner_fk FOREIGN KEY (owner_id) REFERENCES users(id),
+    CONSTRAINT property_positive_rent CHECK (rent > 0),
+    CONSTRAINT property_positive_area CHECK (area_sqft > 0),
+    INDEX property_catalogue (published, city, property_type, id),
+    INDEX property_owner (owner_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
