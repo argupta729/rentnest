@@ -2,7 +2,7 @@ const { spawnSync } = require('node:child_process');
 const { readdirSync } = require('node:fs');
 const path = require('node:path');
 
-const folders = ['config', 'controllers', 'middleware', 'routes', 'scripts', 'test'];
+const folders = ['config', 'controllers', 'lib', 'middleware', 'routes', 'scripts', 'test'];
 const files = [
     'app.js', 'server.js', 'playwright.config.js',
     ...folders.flatMap(folder => readdirSync(folder)

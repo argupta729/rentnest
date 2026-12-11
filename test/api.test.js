@@ -197,6 +197,106 @@ test('catalogue pagination is bounded, stable and retains the filter total', asy
     assert.deepEqual(beyond.data, []);
 });
 
+test('catalogue combines rent, bedroom and furnishing filters and sorts real prices', async () => {
+    const fixtures = [
+        { rent: 14000, bedrooms: 0, furnishing: 'Furnished', amenities: ['Balcony', 'Lift'] },
+        { rent: 12000, bedrooms: 0, furnishing: 'Furnished', amenities: ['Parking'] },
+        { rent: 16000, bedrooms: 2, furnishing: 'Unfurnished', amenities: [] },
+    ];
+    const items = [];
+    for (const features of fixtures) {
+        const created = await request('/properties', { method: 'POST', session: owner,
+            body: { ...listing, ...features, title: 'Filter ' + run } });
+        assert.equal(created.status, 201);
+        items.push(created.data.id);
+    }
+    const term = '/properties?q=Filter%20' + run;
+    const filters = term + '&min_rent=10000&max_rent=15000&bedrooms=0&furnishing=Furnished';
+    assert.deepEqual((await request(filters + '&sort=price_asc')).data.data.map(row => row.id), [items[1], items[0]]);
+    assert.deepEqual((await request(filters + '&sort=price_desc')).data.data.map(row => row.id), [items[0], items[1]]);
+    assert.deepEqual((await request(term + '&sort=newest')).data.data.map(row => row.id), items.toReversed());
+    for (const suffix of ['&min_rent=20000&max_rent=10000', '&bedrooms=-1', '&min_rent=1.005', '&sort=invalid', '&furnishing=unknown']) {
+        assert.equal((await request(term + suffix)).status, 400);
+    }
+    const item = '/properties/' + items[0];
+    assert.deepEqual((await request(item)).data.property.amenities, ['Balcony', 'Lift']);
+    assert.equal((await request(item, { method: 'PUT', session: other, body: { ...listing, amenities: ['Gym'] } })).status, 404);
+    assert.equal((await request(item, { method: 'PUT', session: owner, body: { ...listing, amenities: ['Unknown'] } })).status, 400);
+    assert.equal((await request(item, { method: 'PUT', session: owner, body: { ...listing, furnishing: null } })).status, 204);
+    const edited = (await request(item)).data.property;
+    assert.deepEqual(edited.amenities, ['Balcony', 'Lift']);
+    assert.equal(edited.furnishing, null);
+});
+
+test('inquiries can be sent and replied to only by the tenant and listing owner', async () => {
+    const path = '/inquiries/property/' + propertyId;
+    const message = 'Can I schedule a viewing for this home?';
+    const reply = 'Yes, please suggest a suitable weekday.';
+    assert.equal((await request('/inquiries')).status, 401);
+    assert.equal((await request(path, { method: 'POST', session: owner, body: { message } })).status, 403);
+    assert.equal((await request(path, { method: 'POST', session: tenant, csrf: otherTenant.csrf, body: { message } })).status, 403);
+    assert.equal((await request(path, { method: 'POST', session: tenant, body: { message: 'Short' } })).status, 400);
+    assert.equal((await request('/inquiries/property/invalid', { method: 'POST', session: tenant, body: { message } })).status, 404);
+    const [first, second] = await Promise.all([
+        request(path, { method: 'POST', session: tenant, body: { message } }),
+        request(path, { method: 'POST', session: tenant, body: { message } }),
+    ]);
+    assert.deepEqual([first.status, second.status].sort(), [201, 409]);
+    const inquiryId = (first.status === 201 ? first : second).data.id;
+    const ownStatus = await request(path, { session: tenant });
+    assert.equal(ownStatus.headers.get('cache-control'), 'no-store');
+    assert.equal(ownStatus.data.inquiry.id, inquiryId);
+    assert.equal((await request(path, { session: otherTenant })).data.inquiry, null);
+    assert.deepEqual((await request('/inquiries', { session: other })).data.data, []);
+    assert.deepEqual((await request('/inquiries', { session: otherTenant })).data.data, []);
+    const inbox = await request('/inquiries', { session: owner });
+    assert.equal(inbox.data.data[0].message, message);
+    assert.equal(inbox.data.data[0].tenant_name, 'tenant');
+    assert.equal((await request('/properties/mine', { session: owner })).data.stats.awaitingReply, 1);
+    assert.equal((await request('/properties/mine', { session: other })).data.stats.awaitingReply, 0);
+    const responsePath = '/inquiries/' + inquiryId + '/reply';
+    assert.equal((await request(responsePath, { method: 'POST', session: other, body: { message: reply } })).status, 404);
+    assert.equal((await request(responsePath, { method: 'POST', session: tenant, body: { message: reply } })).status, 403);
+    assert.equal((await request(responsePath, { method: 'POST', session: owner, body: { message: 'Short' } })).status, 400);
+    const publication = '/properties/' + propertyId + '/publication';
+    assert.equal((await request(publication, { method: 'PATCH', session: owner, body: { published: false } })).status, 204);
+    assert.equal((await request(path, { method: 'POST', session: otherTenant, body: { message } })).status, 404);
+    assert.equal((await request(responsePath, { method: 'POST', session: owner, body: { message: reply } })).status, 204);
+    assert.equal((await request(responsePath, { method: 'POST', session: owner, body: { message: reply } })).status, 409);
+    const history = (await request('/inquiries', { session: tenant })).data.data[0];
+    assert.equal(history.reply, reply);
+    assert.ok(history.replied_at);
+    assert.equal(history.published, 0);
+    assert.equal(history.tenant_name, undefined);
+    assert.equal((await request('/properties/mine', { session: owner })).data.stats.awaitingReply, 0);
+});
+
+test('private listing, saved home and inquiry pages are bounded and scoped', async () => {
+    const first = (await request('/properties/mine', { session: owner })).data;
+    const next = (await request('/properties/mine?page=2', { session: owner })).data;
+    assert.equal(first.data.length, 12);
+    assert.ok(next.data.length > 0);
+    assert.equal(first.total, next.total);
+    assert.equal(first.stats.total, first.total);
+    assert.ok(first.stats.published < first.stats.total);
+    const ids = [...first.data, ...next.data].filter(row => row.published).slice(0, 13).map(row => row.id);
+    assert.equal(ids.length, 13);
+    for (const id of ids) {
+        assert.equal((await request('/properties/saved/' + id, { method: 'PUT', session: tenant })).status, 204);
+        assert.equal((await request('/inquiries/property/' + id, {
+            method: 'POST', session: tenant, body: { message: 'Could we schedule a viewing next week?' },
+        })).status, 201);
+    }
+    assert.equal((await request('/properties/saved', { session: tenant })).data.data.length, 12);
+    assert.equal((await request('/properties/saved?page=2', { session: tenant })).data.data.length, 1);
+    assert.deepEqual((await request('/properties/saved-status?ids=' + ids.at(-1), { session: tenant })).data.ids, [ids.at(-1)]);
+    assert.deepEqual((await request('/properties/saved-status?ids=' + ids.at(-1), { session: otherTenant })).data.ids, []);
+    assert.equal((await request('/properties/saved-status?ids=' + ids.join(','), { session: tenant })).status, 400);
+    assert.equal((await request('/inquiries', { session: owner })).data.data.length, 12);
+    assert.equal((await request('/inquiries?page=2', { session: tenant })).data.data.length, 2);
+    assert.equal((await request('/inquiries?page=0', { session: tenant })).status, 400);
+});
+
 test('logout revokes the cookie and expired server sessions are rejected', async () => {
     const logout = await request('/auth/logout', { method: 'POST', session: tenant });
     assert.equal(logout.status, 204);

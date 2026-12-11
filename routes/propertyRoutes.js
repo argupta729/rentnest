@@ -21,6 +21,7 @@ router.get('/', properties.getAllProperties);
 router.get('/mine', privateRead, owner, properties.mine);
 router.get('/mine/:id', privateRead, owner, properties.myDetails);
 router.get('/saved', privateRead, tenant, properties.saved);
+router.get('/saved-status', privateRead, tenant, properties.savedStatus);
 router.put('/saved/:id', write, tenant, properties.save);
 router.delete('/saved/:id', write, tenant, properties.unsave);
 router.get('/:id', properties.details);

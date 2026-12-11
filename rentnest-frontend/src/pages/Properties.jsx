@@ -1,79 +1,98 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from '../api'
 import { useSession } from '../session'
+import { useResource } from '../useResource'
 import PropertyCard from '../components/PropertyCard'
+import Pagination from '../components/Pagination'
 import { Empty, Failure, Loading } from '../components/Feedback'
+import { furnishings, types } from '../propertyOptions'
 
-const types = ['Apartment', 'House', 'Studio', 'Villa']
+const advancedFields = ['min_rent', 'max_rent', 'bedrooms', 'furnishing']
 
 function Filters({ params, onFilter }) {
-  const query = params.get('q') || ''
-  const city = params.get('city') || ''
-  const type = params.get('property_type') || ''
+  const [validation, setValidation] = useState('')
+  const hasAdvanced = advancedFields.some(key => params.has(key))
+  const [expanded, setExpanded] = useState(hasAdvanced)
+  const hasFilters = [...params.keys()].some(key => key !== 'page')
+  const value = key => params.get(key) || ''
 
   function submit(event) {
     event.preventDefault()
     const filters = new URLSearchParams()
-    for (const [key, value] of new FormData(event.currentTarget)) {
-      if (value.trim()) filters.set(key, value.trim())
+    for (const [key, input] of new FormData(event.currentTarget)) {
+      if (input.trim() && !(key === 'sort' && input === 'newest')) filters.set(key, input.trim())
     }
+    if (filters.has('min_rent') && filters.has('max_rent') && Number(filters.get('min_rent')) > Number(filters.get('max_rent'))) {
+      setValidation('Maximum rent must be at least the minimum rent.')
+      setExpanded(true)
+      return
+    }
+    setValidation('')
     onFilter(filters)
   }
 
-  return <form className="filter-bar" onSubmit={submit}>
-    <label>Search <input name="q" placeholder="Title or neighbourhood" maxLength="100" defaultValue={query} /></label>
-    <label>City <input name="city" placeholder="Any city" maxLength="80" defaultValue={city} /></label>
-    <label>Property type <select name="property_type" defaultValue={type}>
-      <option value="">All property types</option>
-      {types.map(value => <option key={value}>{value}</option>)}
-    </select></label>
-    <button className="button button-primary">Apply filters</button>
+  return <form className="filter-bar filter-extended" onSubmit={submit} aria-label="Catalogue filters">
+    <div className="filter-primary">
+      <label>Search <input name="q" placeholder="Title or neighbourhood" maxLength="100" defaultValue={value('q')} /></label>
+      <label>City <input name="city" placeholder="Any city" maxLength="80" defaultValue={value('city')} /></label>
+      <label>Property type <select name="property_type" defaultValue={value('property_type')}>
+        <option value="">All property types</option>
+        {types.map(type => <option key={type}>{type}</option>)}
+      </select></label>
+      <label>Sort by <select name="sort" defaultValue={value('sort') || 'newest'}>
+        <option value="newest">Newest first</option>
+        <option value="price_asc">Price, low to high</option>
+        <option value="price_desc">Price, high to low</option>
+      </select></label>
+    </div>
+    <div id="advanced-filters" className="filter-primary" hidden={!expanded}>
+      <label>Minimum rent (₹)<input type="number" name="min_rent" min="1" max="99999999.99" step=".01" defaultValue={value('min_rent')} /></label>
+      <label>Maximum rent (₹)<input type="number" name="max_rent" min="1" max="99999999.99" step=".01" defaultValue={value('max_rent')} /></label>
+      <label>Bedrooms<select name="bedrooms" defaultValue={value('bedrooms')}>
+        <option value="">Any bedrooms</option>
+        <option value="0">Studio (0)</option>
+        {Array.from({ length: 30 }, (_, index) => index + 1).map(number => <option key={number} value={number}>{number}</option>)}
+      </select></label>
+      <label>Furnishing<select name="furnishing" defaultValue={value('furnishing')}>
+        <option value="">Any furnishing</option>
+        {furnishings.map(furnishing => <option key={furnishing}>{furnishing}</option>)}
+      </select></label>
+    </div>
+    {validation && <p className="inline-error" role="alert">{validation}</p>}
+    <div className="filter-actions">
+      <button className="button button-primary">Apply filters</button>
+      <button type="button" className="button button-outline" aria-expanded={expanded} aria-controls="advanced-filters"
+        onClick={() => setExpanded(value => !value)}>{expanded ? 'Hide extra filters' : 'Rent, bedrooms & furnishing'}</button>
+      {hasFilters && <button type="button" className="button button-quiet" onClick={() => onFilter({})}>Clear filters</button>}
+    </div>
   </form>
 }
 
-export default function Properties() {
-  const { user, write } = useSession()
-  const [params, setParams] = useSearchParams()
-  const urlParams = params.toString()
-  const [results, setResults] = useState(null)
-  const [error, setError] = useState('')
-  const [retry, setRetry] = useState(0)
-  const [saved, setSaved] = useState(null)
-  const tenantId = user?.role === 'tenant' ? user.id : null
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api('/properties?' + urlParams, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) {
-        setResults({ data, urlParams, retry })
-        setError('')
-      }
-    }).catch(err => {
-      if (err.name !== 'AbortError') setError({ message: err.message, urlParams, retry })
-    })
-    return () => controller.abort()
-  }, [urlParams, retry])
-
-  useEffect(() => {
-    if (!tenantId) return
-    const controller = new AbortController()
-    api('/properties/saved', { signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setSaved({ tenantId, retry, ids: result.data.map(property => property.id) })
-    }).catch(err => {
-      if (err.name !== 'AbortError') setSaved({ tenantId, retry, error: 'Saved homes could not be loaded.' })
-    })
-    return () => controller.abort()
-  }, [tenantId, retry])
+function CatalogueCards({ properties, tenantId }) {
+  const { write } = useSession()
+  const status = useResource(tenantId ? '/properties/saved-status?ids=' + properties.map(property => property.id).join(',') : null)
+  const [changes, setChanges] = useState({})
 
   async function save(id, currentlySaved) {
     await write('/properties/saved/' + id, currentlySaved ? 'DELETE' : 'PUT')
-    setSaved(current => {
-      if (current?.tenantId !== tenantId || current.retry !== retry || !current.ids) return current
-      const ids = currentlySaved ? current.ids.filter(savedId => savedId !== id) : [...current.ids, id]
-      return { ...current, ids }
-    })
+    setChanges(current => ({ ...current, [id]: !currentlySaved }))
   }
+
+  return <>
+    {status.error && <Failure message="Saved homes could not be loaded." retry={status.reload} />}
+    <div className="property-grid">
+      {properties.map(property => <PropertyCard key={property.id} property={property}
+        onSave={status.data ? save : undefined} saved={changes[property.id] ?? status.data?.ids.includes(property.id)} />)}
+    </div>
+  </>
+}
+
+export default function Properties() {
+  const { user } = useSession()
+  const [params, setParams] = useSearchParams()
+  const urlParams = params.toString()
+  const { data: result, error, reload } = useResource('/properties?' + urlParams)
+  const tenantId = user?.role === 'tenant' ? user.id : null
 
   function page(number) {
     const next = new URLSearchParams(params)
@@ -82,39 +101,23 @@ export default function Properties() {
     setParams(next)
   }
 
-  const failure = error?.urlParams === urlParams && error?.retry === retry ? error.message : ''
-  const result = results?.urlParams === urlParams && results?.retry === retry ? results.data : null
-  const pages = result ? Math.ceil(result.total / result.perPage) : 0
-  const savedState = saved?.tenantId === tenantId && saved?.retry === retry ? saved : null
-
   return <section className="shell page-section">
     <div className="page-heading">
       <p className="eyebrow">Rental catalogue</p>
       <h1>Explore <em>homes.</em></h1>
     </div>
     <Filters key={urlParams} params={params} onFilter={setParams} />
-    {savedState?.error && <Failure message={savedState.error} retry={() => setRetry(value => value + 1)} />}
-    {failure ? <Failure message={failure} retry={() => setRetry(value => value + 1)} />
+    {error ? <Failure message={error} retry={reload} />
       : !result ? <Loading>Finding homes…</Loading>
-      : result.data.length === 0 && result.total > 0 ? <Empty>
-          <p>This page has no homes.</p>
-          <button className="button button-outline" onClick={() => page(1)}>Back to first page</button>
-        </Empty>
-      : result.data.length === 0 ? <Empty>
-          <p>No homes match these filters.</p>
-          <button className="button button-outline" onClick={() => setParams({})}>Clear filters</button>
-        </Empty>
       : <>
-          <p className="results-count" role="status">{result.total} {result.total === 1 ? 'home' : 'homes'} available</p>
-          <div className="property-grid">
-            {result.data.map(property => <PropertyCard key={property.id} property={property}
-              onSave={savedState?.ids ? save : undefined} saved={savedState?.ids?.includes(property.id)} />)}
-          </div>
-          {pages > 1 && <nav className="pagination" aria-label="Browse result pages">
-            <button className="button button-outline" disabled={result.page <= 1} onClick={() => page(result.page - 1)}>Previous</button>
-            <span>Page {result.page} of {pages}</span>
-            <button className="button button-outline" disabled={result.page >= pages} onClick={() => page(result.page + 1)}>Next</button>
-          </nav>}
+          {result.data.length === 0
+            ? <Empty><p>{result.total ? 'This page has no homes.' : 'No homes match these filters.'}</p>
+              </Empty>
+            : <>
+                <p className="results-count" role="status">{result.total} {result.total === 1 ? 'home' : 'homes'} available</p>
+                <CatalogueCards key={urlParams + ':' + tenantId} properties={result.data} tenantId={tenantId} />
+              </>}
+          {result.total > 0 && <Pagination result={result} onPage={page} label="Browse result pages" />}
         </>}
   </section>
 }

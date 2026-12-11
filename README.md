@@ -1,6 +1,6 @@
 # RentNest
 
-RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood. Owners create, edit, publish and unpublish their listings. Tenants save homes and revisit them in their dashboard.
+RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood and filter by rent, bedrooms, property type and furnishing. Tenants save homes and send rental inquiries. Owners manage listings, see real listing and inquiry counts, and reply through a private inbox.
 
 ## Run locally
 
@@ -17,9 +17,9 @@ npm run dev
 
 ### Demo
 
-- Open **Find a home** and search for Bengaluru or filter by property type.
-- Sign in with `owner@rentnest.example` and create, edit or unpublish a listing under **My listings**.
-- Sign out. Sign in with `tenant@rentnest.example`, save a published listing, and remove it from **Saved homes**.
+- Open **Find a home**, try the rent and furnishing filters, and sort by price.
+- Sign in with `owner@rentnest.example` to manage listings and set furnishing and amenities.
+- Sign in as `tenant@rentnest.example` in a separate browser session. Save a published listing and send an inquiry from its detail page. Reply from the owner's **Inquiry inbox**, then check the tenant's **Inquiry history**.
 
 Both synthetic demo accounts use the generated `DEMO_PASSWORD` in the local `.env`. Read it locally when signing in. Use separate accounts for owner and tenant during testing. The seed command is disabled in production.
 
@@ -43,6 +43,9 @@ erDiagram
     USERS ||--o{ SAVED_PROPERTIES : saves
     PROPERTIES ||--o{ SAVED_PROPERTIES : appears_in
     USERS ||--o{ SESSIONS : authenticates
+    PROPERTIES ||--o| PROPERTY_FEATURES : describes
+    PROPERTIES ||--o{ INQUIRIES : receives
+    USERS ||--o{ INQUIRIES : sends
     USERS {
         int id PK
         varchar email UK
@@ -63,9 +66,28 @@ erDiagram
         int user_id FK
         timestamp expires_at
     }
+    PROPERTY_FEATURES {
+        int property_id PK,FK
+        enum furnishing
+        json amenities
+    }
+    INQUIRIES {
+        int id PK
+        int property_id FK
+        int tenant_id FK
+        varchar message
+        varchar reply
+        timestamp replied_at
+    }
 ```
 
-Public reads use `GET /api/properties` and `GET /api/properties/:id`. The catalogue supports `q`, `city`, `property_type`, and `page`. Auth routes are under `/api/auth` for registration, login, session lookup and logout. Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/properties/saved` and `/api/properties/saved/:id`. Cookie-authenticated writes require the configured `Origin` and the per-session `X-CSRF-Token`.
+Public reads use `GET /api/properties` and `GET /api/properties/:id`. The catalogue supports `q`, `city`, `property_type`, `min_rent`, `max_rent`, `bedrooms`, `furnishing`, `page` and `sort` (`newest`, `price_asc`, `price_desc`). Auth routes are under `/api/auth`.
+
+Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/properties/saved` and `/api/properties/saved/:id`. The saved-status lookup is scoped to the signed-in tenant and accepts up to 12 listing IDs. Private lists are paginated.
+
+`GET /api/inquiries` returns only the signed-in owner's inbox or the signed-in tenant's history. A tenant can send one inquiry per published property via `POST /api/inquiries/property/:propertyId`. Its listing owner can send one reply via `POST /api/inquiries/:id/reply`. Unpublishing a property keeps existing inquiries available to their participants. Cookie-authenticated writes require the configured `Origin` and the per-session `X-CSRF-Token`.
+
+Migrations `005` and `006` add the features and inquiry tables without replacing existing listing rows. Furnishing remains unspecified for older listings until an owner sets it. The inquiry table enforces unique property and tenant pairs and foreign keys to both records.
 
 ## Verification
 
@@ -79,7 +101,7 @@ npm audit --audit-level=moderate
 npm audit --prefix rentnest-frontend --audit-level=moderate
 ```
 
-Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Stop your RentNest development processes before running browser tests. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. The tests use synthetic accounts, clean up their own data, and exercise the owner and tenant flow, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs these checks plus a redacted scan of the release tree.
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. Use a separate checkout and alternate QA ports if your RentNest demo is already running. The tests use synthetic accounts, clean up their own data, and exercise the owner and tenant flow, private inquiries, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs these checks plus a redacted scan of the release tree.
 
 See the [release checklist](docs/RELEASE_CHECKLIST.md) for Docker QA evidence and remaining release gates.
 

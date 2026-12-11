@@ -19,11 +19,15 @@ async function signUp(page, email, role) {
     await page.getByLabel('Full name').fill(role + ' browser test');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill(password);
-    await page.getByLabel('Account type').selectOption(role);
+    await page.getByRole('radio', { name: new RegExp('^' + role, 'i') }).check();
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByRole('status')).toHaveText('Account created. Log in to continue.');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Show password' }).click();
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Hide password' }).click();
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
     await page.getByRole('button', { name: 'Log in' }).click();
 }
 
@@ -37,7 +41,7 @@ test.afterAll(async () => {
     }
 });
 
-test('owner publishes and edits a listing; tenant finds, saves and removes it', async ({ page, browser, baseURL }) => {
+test('owner lists a home, tenant filters and saves it, and the owner answers the tenant inquiry', async ({ page, browser, baseURL }) => {
     await signUp(page, owner, 'owner');
     await expect(page.getByRole('heading', { name: 'My listings' })).toBeVisible();
     expect((await page.context().cookies()).find(cookie => cookie.name === 'rentnest_session')?.httpOnly).toBe(true);
@@ -50,6 +54,8 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
     await page.getByLabel('Monthly rent').fill('33000');
     await page.getByLabel('Bedrooms').fill('2');
     await page.getByLabel('Area').fill('950');
+    await page.getByLabel('Furnishing').selectOption('Furnished');
+    await page.getByRole('checkbox', { name: 'Balcony' }).check();
     await page.getByRole('button', { name: 'Create listing' }).click();
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
@@ -69,13 +75,45 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
         await tenantPage.getByLabel('Where are you looking?').fill(run);
         await tenantPage.getByRole('button', { name: 'Search homes' }).click();
         await expect(tenantPage.getByText('1 home available')).toBeVisible();
+        await tenantPage.getByRole('button', { name: 'Rent, bedrooms & furnishing' }).click();
+        await tenantPage.getByLabel('Minimum rent').fill('35000');
+        await tenantPage.getByLabel('Maximum rent').fill('30000');
+        await tenantPage.getByRole('button', { name: 'Apply filters' }).click();
+        await expect(tenantPage.getByRole('alert')).toHaveText(/Maximum rent must be/);
+        await tenantPage.getByLabel('Minimum rent').fill('30000');
+        await tenantPage.getByLabel('Maximum rent').fill('35000');
+        await tenantPage.getByLabel('Bedrooms').selectOption('2');
+        await tenantPage.getByLabel('Furnishing').selectOption('Furnished');
+        await tenantPage.getByLabel('Sort by').selectOption('price_asc');
+        await tenantPage.getByRole('button', { name: 'Apply filters' }).click();
+        await expect(tenantPage).toHaveURL(/sort=price_asc/);
+        await expect(tenantPage.getByText('1 home available')).toBeVisible();
         await tenantPage.getByRole('link', { name: title }).click();
         await expect(tenantPage.getByRole('heading', { name: title })).toBeVisible();
+        await expect(tenantPage.getByRole('listitem').filter({ hasText: 'Balcony' })).toBeVisible();
         await tenantPage.getByRole('button', { name: 'Save home' }).click();
-        await expect(tenantPage.getByRole('button', { name: 'Remove from saved' })).toBeVisible();
+        await expect(tenantPage.getByRole('button', { name: 'Save home' })).toHaveAttribute('aria-pressed', 'true');
+        const inquiry = 'Could we arrange a viewing for next Wednesday?';
+        const response = 'Wednesday afternoon is available for a viewing.';
+        await tenantPage.getByLabel('Your message').fill(inquiry);
+        await tenantPage.getByRole('button', { name: 'Send inquiry' }).click();
+        await expect(tenantPage.getByText('Inquiry sent to the owner.')).toBeVisible();
+        await tenantPage.getByRole('link', { name: 'View inquiry history' }).click();
+        await expect(tenantPage.getByText('Awaiting reply', { exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByText('Inquiries awaiting reply').locator('..').locator('dd')).toHaveText('1');
+        await page.getByRole('link', { name: 'Inquiry inbox' }).click();
+        await expect(page.getByText(inquiry)).toBeVisible();
+        await page.getByLabel('Your reply').fill(response);
+        await page.getByRole('button', { name: 'Send reply' }).click();
+        await expect(page.getByText(response)).toBeVisible();
+        await checkAccessibility(page);
+        await tenantPage.reload();
+        await expect(tenantPage.getByText(response)).toBeVisible();
+        await expect(tenantPage.getByText('Replied', { exact: true })).toBeVisible();
         let allowSavedResponse;
         const savedResponse = new Promise(resolve => { allowSavedResponse = resolve; });
-        await tenantPage.route('**/api/properties/saved', async route => {
+        await tenantPage.route('**/api/properties/saved-status?*', async route => {
             await savedResponse;
             await route.continue();
         });
@@ -86,11 +124,11 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
         } finally {
             allowSavedResponse();
         }
-        await expect(tenantPage.getByRole('button', { name: 'Unsave ' + title })).toBeVisible();
-        await tenantPage.unroute('**/api/properties/saved');
+        await expect(tenantPage.getByRole('button', { name: 'Save ' + title })).toHaveAttribute('aria-pressed', 'true');
+        await tenantPage.unroute('**/api/properties/saved-status?*');
         await tenantPage.getByRole('link', { name: 'Saved homes' }).click();
         await expect(tenantPage.getByRole('link', { name: title })).toBeVisible();
-        await tenantPage.getByRole('button', { name: 'Unsave ' + title }).click();
+        await tenantPage.getByRole('button', { name: 'Remove ' + title + ' from saved homes' }).click();
         await expect(tenantPage.getByText('You haven’t saved any homes yet.')).toBeVisible();
         await tenantPage.getByRole('button', { name: 'Log out' }).click();
         await tenantPage.goto('/dashboard');
@@ -98,6 +136,8 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
     } finally {
         await tenantContext.close();
     }
+    await page.goto('/dashboard');
+    await expect(page.getByText('Inquiries awaiting reply').locator('..').locator('dd')).toHaveText('0');
     await page.getByRole('button', { name: 'Unpublish' }).click();
     await expect(page.getByText('Unpublished', { exact: true })).toBeVisible();
     await page.goto('/properties?q=' + run);
@@ -213,6 +253,8 @@ for (const [device, options] of Object.entries({
             headers = await login(routeOwner);
             await review('owner-dashboard', '/dashboard', 'My listings');
             await expect(page.getByRole('heading', { name: fixtureTitle })).toBeVisible();
+            await review('owner-inbox', '/dashboard/inquiries', 'Inquiry inbox');
+            await expect(page.getByText('Inquiries from tenants will appear here.')).toBeVisible();
             await review('new-listing', '/dashboard/listings/new', 'New listing');
             await expect(page.getByLabel('Monthly rent')).toBeVisible();
             await review('edit-listing', '/dashboard/listings/' + id + '/edit', 'Edit listing');
@@ -223,10 +265,23 @@ for (const [device, options] of Object.entries({
             headers = await login(routeTenant);
             await review('empty-saved-homes', '/dashboard', 'Saved homes');
             await expect(page.getByText('You haven’t saved any homes yet.')).toBeVisible();
+            await review('empty-inquiry-history', '/dashboard/inquiries', 'Inquiry history');
+            await expect(page.getByText('You haven’t sent any inquiries yet.')).toBeVisible();
             expect((await context.request.put('/api/properties/saved/' + id, { headers })).status()).toBe(204);
             await review('saved-homes', '/dashboard', 'Saved homes');
             await expect(page.getByRole('link', { name: fixtureTitle })).toBeVisible();
             await review('tenant-owner-redirect', '/dashboard/listings/new', 'Saved homes');
+            await review('inquiry-form', '/properties/' + id, fixtureTitle);
+            await expect(page.getByLabel('Your message')).toBeVisible();
+            expect((await context.request.post('/api/inquiries/property/' + id, {
+                headers, data: { message: 'When can we visit this lovely home?' },
+            })).status()).toBe(201);
+            await review('inquiry-history', '/dashboard/inquiries', 'Inquiry history');
+            await expect(page.getByText('When can we visit this lovely home?')).toBeVisible();
+            await logout(headers);
+            await login(routeOwner);
+            await review('owner-reply-form', '/dashboard/inquiries', 'Inquiry inbox');
+            await expect(page.getByLabel('Your reply')).toBeVisible();
         } finally {
             await context.close();
         }

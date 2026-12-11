@@ -40,6 +40,11 @@ export default function Home() {
           </Link>)}
         </div>
       </section>
+      <section className="shell owner-callout" aria-labelledby="owner-callout">
+        <div><h2 id="owner-callout">Have a place to rent?</h2>
+          <p>Publish a listing and reply to tenant inquiries from your inbox.</p></div>
+        <Link className="button button-outline" to="/dashboard/listings/new">List a home</Link>
+      </section>
     </>
   )
 }

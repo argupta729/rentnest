@@ -10,7 +10,9 @@ export default function Account({ register = false }) {
   const { state } = useLocation()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const next = typeof state?.from === 'string' && /^\/(?!\/)/.test(state.from) ? state.from : '/dashboard'
+  const ownerIntent = state?.role === 'owner' || next === '/dashboard/listings/new'
 
   async function submit(event) {
     event.preventDefault()
@@ -44,11 +46,25 @@ export default function Account({ register = false }) {
       <form onSubmit={submit} className="stack-form">
         {register && <label>Full name<input name="name" autoComplete="name" maxLength="80" required /></label>}
         <label>Email<input type="email" name="email" autoComplete="email" maxLength="254" required /></label>
-        <label>Password<input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'}
-          minLength={register ? 12 : undefined} maxLength="72" required /></label>
+        <div>
+          <label htmlFor="account-password">Password</label>
+          <div className="password-row">
+            <input id="account-password" type={showPassword ? 'text' : 'password'} name="password"
+              autoComplete={register ? 'new-password' : 'current-password'} aria-describedby={register ? 'password-hint' : undefined}
+              minLength={register ? 12 : undefined} maxLength="72" required />
+            <button type="button" className="button button-outline" aria-controls="account-password"
+              onClick={() => setShowPassword(value => !value)}>{showPassword ? 'Hide password' : 'Show password'}</button>
+          </div>
+        </div>
         {register && <>
-          <p className="field-note">Use at least 12 characters.</p>
-          <label>Account type<select name="role"><option value="tenant">Tenant — find and save homes</option><option value="owner">Owner — list a home</option></select></label>
+          <p className="field-note" id="password-hint">Use at least 12 characters.</p>
+          <fieldset className="role-options">
+            <legend>Account type</legend>
+            <label><input type="radio" name="role" value="tenant" defaultChecked={!ownerIntent} />
+              <span>Tenant<small>Find a home and send inquiries.</small></span></label>
+            <label><input type="radio" name="role" value="owner" defaultChecked={ownerIntent} />
+              <span>Owner<small>List homes and reply to tenants.</small></span></label>
+          </fieldset>
         </>}
         <button className="button button-primary" disabled={busy}>{busy ? 'Submitting…' : register ? 'Create account' : 'Log in'}</button>
       </form>

@@ -5,6 +5,7 @@ const pool = require('./config/db');
 const { production, trustProxyHops } = require('./config/env');
 const authRoutes = require('./routes/authRoutes');
 const propertyRoutes = require('./routes/propertyRoutes');
+const inquiryRoutes = require('./routes/inquiryRoutes');
 
 const app = express();
 app.disable('x-powered-by');
@@ -24,6 +25,8 @@ app.get('/api/ready', async (_req, res) => {
         await pool.execute('SELECT id FROM properties LIMIT 0');
         await pool.execute('SELECT user_id FROM saved_properties LIMIT 0');
         await pool.execute('SELECT id FROM sessions LIMIT 0');
+        await pool.execute('SELECT property_id FROM property_features LIMIT 0');
+        await pool.execute('SELECT id FROM inquiries LIMIT 0');
         res.json({ status: 'ready' });
     } catch {
         res.status(503).json({ status: 'unavailable' });
@@ -32,6 +35,7 @@ app.get('/api/ready', async (_req, res) => {
 app.use('/api', express.json({ limit: '16kb', inflate: false }));
 app.use('/api/auth', authRoutes);
 app.use('/api/properties', propertyRoutes);
+app.use('/api/inquiries', inquiryRoutes);
 app.use('/api', (_req, res) => res.status(404).json({ message: 'API route not found.' }));
 
 if (production) {

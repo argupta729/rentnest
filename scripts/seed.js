@@ -8,6 +8,13 @@ const homes = [
     ['whitefield', 'Maple Terrace', 'Bengaluru', 'Whitefield', 'Apartment', 2, 1220, 45500, '/homes/terrace.jpg', 'A spacious apartment with a balcony, two comfortable bedrooms and convenient access to neighbourhood shops.'],
 ];
 
+const features = [
+    ['indiranagar', 'Semi-furnished', ['Parking', 'Balcony', 'Pet friendly']],
+    ['bandra', 'Furnished', ['Lift', 'Air conditioning', 'Security']],
+    ['koregaon', 'Furnished', ['Air conditioning', 'Pet friendly']],
+    ['whitefield', 'Unfurnished', ['Parking', 'Balcony', 'Lift', 'Power backup']],
+];
+
 async function seed() {
     const password = process.env.DEMO_PASSWORD;
     if (!password || process.env.NODE_ENV === 'production') {
@@ -36,6 +43,13 @@ async function seed() {
                     (owner_id, demo_key, title, city, location, property_type, bedrooms, area_sqft, rent, image, description)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id
             `, [owner.id, ...home]);
+        }
+        for (const [demoKey, furnishing, amenities] of features) {
+            await connection.execute(`
+                INSERT INTO property_features (property_id, furnishing, amenities)
+                SELECT id, ?, ? FROM properties WHERE demo_key = ? AND owner_id = ?
+                ON DUPLICATE KEY UPDATE property_id = property_features.property_id
+            `, [furnishing, JSON.stringify(amenities), demoKey, owner.id]);
         }
         await connection.commit();
         console.log('Synthetic RentNest demo data is ready.');

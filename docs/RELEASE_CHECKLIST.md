@@ -1,6 +1,6 @@
 # RentNest release checklist
 
-QA performed December 11, 2026 IST on the local `rentnest/placement-mvp` branch.
+The verified baseline remains `f21fe81` on `rentnest/placement-mvp`. The additional product work is on `rentnest/product-refinement`.
 
 ## Verified locally
 
@@ -16,6 +16,14 @@ QA performed December 11, 2026 IST on the local `rentnest/placement-mvp` branch.
 
 The browser run used a clean snapshot inside the workspace and separate API and frontend ports 5082 and 5184. A separate source snapshot avoids Vite's project lock while the regular demo is running. Playwright supports these alternate ports through `RENTNEST_E2E_API_PORT` and `RENTNEST_E2E_WEB_PORT`.
 
+## Product refinement verification
+
+- [x] Upgraded the existing Docker QA schemas and ran all six migrations on a fresh Docker MySQL instance. Repeatable seeding produced four synthetic property-feature rows and zero inquiries. MySQL reported seven foreign keys.
+- [x] Applied the two additive migrations to the workspace-local database on port 3307. Existing account, listing, saved-home and session records compared identically before and after. The running demo passed readiness and the furnishing-filter smoke check.
+- [x] Passed 13 real MySQL API tests, including filter combinations and sort order, private pagination, duplicate inquiry concurrency, cross-owner and cross-tenant denial, CSRF, and reply visibility after unpublishing.
+- [x] Passed five Chrome tests and checked 20 page states on each of desktop and mobile. The real workflow exercised listing attributes, advanced filters, saves, an inquiry, an owner reply and tenant history. Axe checks included the inquiry and reply forms.
+- [x] Verified lint, build, both zero-finding dependency audits, and a redacted scan of the release tree.
+
 ## Release gates
 
 - [x] Verify the approved MVP against fresh Docker data, including the browser flow and permission boundaries.
@@ -25,4 +33,4 @@ The browser run used a clean snapshot inside the workspace and separate API and 
 - [ ] Obtain deployment approval. Provision production secrets and private, TLS-enabled MySQL with separate migration and runtime accounts. Have a backup and rollback build ready.
 - [ ] On staging, verify HTTPS, secure cookie behavior, direct SPA links, readiness, the owner-to-tenant flow and rollback procedures. Check Safari or a physical mobile device before broad release if those are target environments.
 
-Rental inquiries remain outside this MVP. Private dashboards are unpaginated and should be revisited if account data grows. Chromium results cover a desktop viewport and mobile emulation.
+Inquiries support one tenant message and one owner reply per property. Chromium results cover a desktop viewport and mobile emulation.

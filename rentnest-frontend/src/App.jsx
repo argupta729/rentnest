@@ -10,6 +10,7 @@ import PropertyDetails from './pages/PropertyDetails'
 import Account from './pages/login'
 import Dashboard from './pages/Dashboard'
 import ListingForm from './pages/ListingForm'
+import Inquiries from './pages/Inquiries'
 
 function Protected({ children, ownerOnly = false }) {
   const { user, pending, sessionError, restore } = useSession()
@@ -43,6 +44,7 @@ function Site() {
         <Route path="/login" element={<Account key="login" />} />
         <Route path="/register" element={<Account key="register" register />} />
         <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
+        <Route path="/dashboard/inquiries" element={<Protected><Inquiries /></Protected>} />
         <Route path="/dashboard/listings/new" element={<Protected ownerOnly><ListingForm /></Protected>} />
         <Route path="/dashboard/listings/:id/edit" element={<Protected ownerOnly><ListingForm /></Protected>} />
         <Route path="*" element={<section className="shell page-section"><h1>Page not found</h1>

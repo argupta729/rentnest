@@ -42,7 +42,8 @@ export default function Navbar() {
           </div>
           <div className="nav-actions">
             {!pending && (user ? <>
-              <NavLink to="/dashboard" onClick={closeMenu}>{user.role === 'owner' ? 'My listings' : 'Saved homes'}</NavLink>
+              <NavLink to="/dashboard" end onClick={closeMenu}>{user.role === 'owner' ? 'My listings' : 'Saved homes'}</NavLink>
+              <NavLink to="/dashboard/inquiries" onClick={closeMenu}>Inquiries</NavLink>
               <button type="button" className="button button-outline" disabled={signingOut} onClick={handleLogout}>
                 {signingOut ? 'Signing out…' : 'Log out'}
               </button>

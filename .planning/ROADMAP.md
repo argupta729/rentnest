@@ -4,3 +4,4 @@
 2. Integration — authenticated catalogue, owner listing controls and tenant saves.
 3. Quality — responsive UI, asset provenance and browser verification.
 4. Release — clean setup, CI, security checks and documentation before December 14 at 11:59 PM IST.
+5. Product refinement — inquiry and reply, catalogue filters, paginated dashboards and accessibility regression against fresh and upgraded MySQL schemas.

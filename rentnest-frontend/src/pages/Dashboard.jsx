@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useSession } from '../session'
 import { useResource } from '../useResource'
 import { Empty, Failure, Loading } from '../components/Feedback'
 import PropertyCard, { PropertyImage } from '../components/PropertyCard'
+import Pagination from '../components/Pagination'
 import { formatRent } from '../format'
 
 function OwnerListing({ property, changePublication }) {
@@ -38,8 +39,11 @@ function OwnerListing({ property, changePublication }) {
 
 export default function Dashboard() {
   const { user, write } = useSession()
+  const [params, setParams] = useSearchParams()
   const owner = user.role === 'owner'
-  const listings = useResource(owner ? '/properties/mine' : '/properties/saved')
+  const page = params.get('page')
+  const listings = useResource((owner ? '/properties/mine' : '/properties/saved') +
+    (page ? '?page=' + encodeURIComponent(page) : ''))
   const [updated, setUpdated] = useState('')
 
   async function changePublication(property) {
@@ -58,19 +62,29 @@ export default function Dashboard() {
     <div className="page-heading heading-actions">
       <div><p className="eyebrow">{owner ? 'Owner dashboard' : 'Tenant dashboard'}</p>
         <h1>{owner ? 'My listings' : 'Saved homes'}</h1></div>
-      {owner && <Link className="button button-primary" to="/dashboard/listings/new">New listing</Link>}
+      <div className="dashboard-actions">
+        <Link className="button button-outline" to="/dashboard/inquiries">{owner ? 'Inquiry inbox' : 'Inquiry history'}</Link>
+        {owner && <Link className="button button-primary" to="/dashboard/listings/new">New listing</Link>}
+      </div>
     </div>
+    {listings.data?.stats && <dl className="dashboard-stats" aria-label="Listing statistics">
+      <div><dt>Total listings</dt><dd>{listings.data.stats.total}</dd></div>
+      <div><dt>Published</dt><dd>{listings.data.stats.published}</dd></div>
+      <div><dt>Inquiries awaiting reply</dt><dd>{listings.data.stats.awaitingReply}</dd></div>
+    </dl>}
     {updated && <p className="notice success" role="status">{updated}</p>}
     {listings.error ? <Failure message={listings.error} retry={listings.reload} />
       : !listings.data ? <Loading>Loading your {owner ? 'listings' : 'saved homes'}…</Loading>
       : !listings.data.data.length ? <Empty>
-        <p>{owner ? 'You haven’t created any listings yet.' : 'You haven’t saved any homes yet.'}</p>
-        <Link className="button button-primary" to={owner ? '/dashboard/listings/new' : '/properties'}>{owner ? 'Create a listing' : 'Find a home'}</Link>
+        <p>{listings.data.total ? 'There are no homes on this page.' : owner
+          ? 'You haven’t created any listings yet.' : 'You haven’t saved any homes yet.'}</p>
+        {!listings.data.total && <Link className="button button-primary" to={owner ? '/dashboard/listings/new' : '/properties'}>{owner ? 'Create a listing' : 'Find a home'}</Link>}
       </Empty>
       : owner ? <div className="owner-list">
         {listings.data.data.map(property => <OwnerListing property={property} key={property.id} changePublication={changePublication} />)}
       </div> : <div className="property-grid">
-        {listings.data.data.map(property => <PropertyCard key={property.id} property={property} saved onSave={unsave} />)}
+        {listings.data.data.map(property => <PropertyCard key={property.id} property={property} saved removeOnly onSave={unsave} />)}
       </div>}
+    {listings.data && <Pagination result={listings.data} onPage={page => setParams(page === 1 ? {} : { page })} label="Dashboard pages" />}
   </section>
 }

@@ -3,8 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Failure, Loading } from '../components/Feedback'
 import { useSession } from '../session'
 import { useResource } from '../useResource'
-
-const types = ['Apartment', 'House', 'Studio', 'Villa']
+import { amenities, furnishings, types } from '../propertyOptions'
 
 function Form({ initial }) {
   const { write } = useSession()
@@ -16,7 +15,10 @@ function Form({ initial }) {
     event.preventDefault()
     setBusy(true)
     setError('')
-    const values = Object.fromEntries(new FormData(event.currentTarget))
+    const data = new FormData(event.currentTarget)
+    const values = Object.fromEntries(data)
+    values.amenities = data.getAll('amenities')
+    values.furnishing = values.furnishing || null
     for (const field of ['rent', 'bedrooms', 'area_sqft']) values[field] = Number(values[field])
     values.published = values.published === 'true'
     try {
@@ -50,10 +52,23 @@ function Form({ initial }) {
           <label>Monthly rent (₹)<input name="rent" type="number" min="1" max="99999999.99" step="0.01" defaultValue={initial?.rent} required /></label>
           <label>Bedrooms (0 for studio)<input name="bedrooms" type="number" min="0" max="30" defaultValue={initial?.bedrooms} required /></label>
           <label>Area (sq ft)<input name="area_sqft" type="number" min="1" max="1000000" defaultValue={initial?.area_sqft} required /></label>
+          <label>Furnishing<select name="furnishing" defaultValue={initial?.furnishing || ''}>
+            <option value="">Not specified</option>
+            {furnishings.map(option => <option key={option}>{option}</option>)}
+          </select></label>
           <label className="full-field">Image URL (optional)<input name="image" inputMode="url" placeholder="https://…" maxLength="500" defaultValue={initial?.image || ''} /></label>
           <label>Publication<select name="published" defaultValue={initial && !initial.published ? 'false' : 'true'}>
             <option value="true">Published</option><option value="false">Unpublished</option>
           </select></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Amenities</legend>
+        <div className="amenity-options">
+          {amenities.map(amenity => <label key={amenity}>
+            <input type="checkbox" name="amenities" value={amenity} defaultChecked={initial?.amenities?.includes(amenity)} />
+            {amenity}
+          </label>)}
         </div>
       </fieldset>
       <div className="form-actions">

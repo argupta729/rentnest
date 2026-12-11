@@ -13,7 +13,7 @@ export function PropertyImage({ property, eager = false }) {
     }} />
 }
 
-export default function PropertyCard({ property, saved, onSave }) {
+export default function PropertyCard({ property, saved, onSave, removeOnly = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -36,15 +36,19 @@ export default function PropertyCard({ property, saved, onSave }) {
           <PropertyImage property={property} />
         </Link>
         <span className="property-type">{property.property_type}</span>
-        {onSave && <button type="button" className="save-button" disabled={busy} aria-pressed={saved}
-          aria-label={(saved ? 'Unsave ' : 'Save ') + property.title} onClick={toggle}>
-          <span aria-hidden="true">{saved ? '♥' : '♡'}</span>
+        {onSave && <button type="button" className="save-button" disabled={busy} aria-pressed={removeOnly ? undefined : Boolean(saved)}
+          aria-label={removeOnly ? 'Remove ' + property.title + ' from saved homes' : 'Save ' + property.title} onClick={toggle}>
+          <span aria-hidden="true">{removeOnly ? '×' : saved ? '♥' : '♡'}</span>
         </button>}
       </div>
       <div className="property-body">
         <p className="property-location">{property.location}, {property.city}</p>
         <h2><Link to={'/properties/' + property.id}>{property.title}</Link></h2>
-        <p className="property-facts"><span>{property.bedrooms || 'Studio'} {property.bedrooms ? 'bed' : ''}</span><span>{property.area_sqft.toLocaleString('en-IN')} sq ft</span></p>
+        <p className="property-facts">
+          <span>{property.bedrooms ? property.bedrooms + (property.bedrooms === 1 ? ' bed' : ' beds') : 'Studio'}</span>
+          <span>{property.area_sqft.toLocaleString('en-IN')} sq ft</span>
+          {property.furnishing && <span>{property.furnishing}</span>}
+        </p>
         <p className="property-price">{formatRent(property.rent)}<span> / month</span></p>
         {error && <p className="inline-error" role="alert">{error}</p>}
       </div>
