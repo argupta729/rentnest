@@ -39,15 +39,16 @@ export default function Properties() {
   const [results, setResults] = useState(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const [saved, setSaved] = useState([])
-  const [savedError, setSavedError] = useState('')
+  const [saved, setSaved] = useState(null)
   const tenantId = user?.role === 'tenant' ? user.id : null
 
   useEffect(() => {
     const controller = new AbortController()
     api('/properties?' + urlParams, { signal: controller.signal }).then(data => {
-      setResults({ data, urlParams, retry })
-      setError('')
+      if (!controller.signal.aborted) {
+        setResults({ data, urlParams, retry })
+        setError('')
+      }
     }).catch(err => {
       if (err.name !== 'AbortError') setError({ message: err.message, urlParams, retry })
     })
@@ -58,17 +59,20 @@ export default function Properties() {
     if (!tenantId) return
     const controller = new AbortController()
     api('/properties/saved', { signal: controller.signal }).then(result => {
-      setSaved(result.data.map(property => property.id))
-      setSavedError('')
+      if (!controller.signal.aborted) setSaved({ tenantId, retry, ids: result.data.map(property => property.id) })
     }).catch(err => {
-      if (err.name !== 'AbortError') setSavedError('Saved homes could not be loaded.')
+      if (err.name !== 'AbortError') setSaved({ tenantId, retry, error: 'Saved homes could not be loaded.' })
     })
     return () => controller.abort()
   }, [tenantId, retry])
 
   async function save(id, currentlySaved) {
     await write('/properties/saved/' + id, currentlySaved ? 'DELETE' : 'PUT')
-    setSaved(ids => currentlySaved ? ids.filter(savedId => savedId !== id) : [...ids, id])
+    setSaved(current => {
+      if (current?.tenantId !== tenantId || current.retry !== retry || !current.ids) return current
+      const ids = currentlySaved ? current.ids.filter(savedId => savedId !== id) : [...current.ids, id]
+      return { ...current, ids }
+    })
   }
 
   function page(number) {
@@ -81,6 +85,7 @@ export default function Properties() {
   const failure = error?.urlParams === urlParams && error?.retry === retry ? error.message : ''
   const result = results?.urlParams === urlParams && results?.retry === retry ? results.data : null
   const pages = result ? Math.ceil(result.total / result.perPage) : 0
+  const savedState = saved?.tenantId === tenantId && saved?.retry === retry ? saved : null
 
   return <section className="shell page-section">
     <div className="page-heading">
@@ -88,9 +93,13 @@ export default function Properties() {
       <h1>Explore <em>homes.</em></h1>
     </div>
     <Filters key={urlParams} params={params} onFilter={setParams} />
-    {savedError && tenantId && <Failure message={savedError} retry={() => setRetry(value => value + 1)} />}
+    {savedState?.error && <Failure message={savedState.error} retry={() => setRetry(value => value + 1)} />}
     {failure ? <Failure message={failure} retry={() => setRetry(value => value + 1)} />
       : !result ? <Loading>Finding homes…</Loading>
+      : result.data.length === 0 && result.total > 0 ? <Empty>
+          <p>This page has no homes.</p>
+          <button className="button button-outline" onClick={() => page(1)}>Back to first page</button>
+        </Empty>
       : result.data.length === 0 ? <Empty>
           <p>No homes match these filters.</p>
           <button className="button button-outline" onClick={() => setParams({})}>Clear filters</button>
@@ -99,7 +108,7 @@ export default function Properties() {
           <p className="results-count" role="status">{result.total} {result.total === 1 ? 'home' : 'homes'} available</p>
           <div className="property-grid">
             {result.data.map(property => <PropertyCard key={property.id} property={property}
-              onSave={tenantId && !savedError ? save : undefined} saved={saved.includes(property.id)} />)}
+              onSave={savedState?.ids ? save : undefined} saved={savedState?.ids?.includes(property.id)} />)}
           </div>
           {pages > 1 && <nav className="pagination" aria-label="Browse result pages">
             <button className="button button-outline" disabled={result.page <= 1} onClick={() => page(result.page - 1)}>Previous</button>

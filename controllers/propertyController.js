@@ -25,7 +25,7 @@ function imageUrl(value) {
     return null;
 }
 
-function listing(body = {}) {
+function listing(body, defaultPublication) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
     const title = text(body.title, 100);
     const description = text(body.description, 2000);
@@ -42,7 +42,7 @@ function listing(body = {}) {
         (body.image && (!image || image.length > 500)) ||
         (body.published !== undefined && typeof body.published !== 'boolean')) return null;
     return [title, description, rent, city, location, body.property_type,
-        body.bedrooms, body.area_sqft, image, body.published ?? true];
+        body.bedrooms, body.area_sqft, image, body.published ?? defaultPublication];
 }
 
 const invalid = res => res.status(400).json({ message: 'Check the listing fields and try again.' });
@@ -108,7 +108,7 @@ exports.myDetails = async (req, res) => {
 };
 
 exports.addProperty = async (req, res) => {
-    const values = listing(req.body);
+    const values = listing(req.body, true);
     if (!values) return invalid(res);
     const [result] = await pool.execute(`
         INSERT INTO properties
@@ -119,13 +119,13 @@ exports.addProperty = async (req, res) => {
 };
 
 exports.update = async (req, res) => {
-    const values = listing(req.body);
+    const values = listing(req.body, null);
     const propertyId = id(req.params.id);
     if (!propertyId) return missing(res);
     if (!values) return invalid(res);
     const [result] = await pool.execute(`
         UPDATE properties SET title = ?, description = ?, rent = ?, city = ?, location = ?,
-            property_type = ?, bedrooms = ?, area_sqft = ?, image = ?, published = ?
+            property_type = ?, bedrooms = ?, area_sqft = ?, image = ?, published = COALESCE(?, published)
         WHERE id = ? AND owner_id = ?
     `, [...values, propertyId, req.user.id]);
     if (!result.affectedRows) return missing(res);

@@ -81,6 +81,8 @@ npm audit --prefix rentnest-frontend --audit-level=moderate
 
 Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Stop your RentNest development processes before running browser tests. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. The tests use synthetic accounts, clean up their own data, and exercise the owner and tenant flow, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs these checks plus a redacted scan of the release tree.
 
+See the [release checklist](docs/RELEASE_CHECKLIST.md) for Docker QA evidence and remaining release gates.
+
 ## Production deployment
 
 1. Provision a separate MySQL 8.4 database on private networking. Use a migration account for DDL and a runtime account with only the required data access. Avoid granting production access to `rentnest_test`.
@@ -93,6 +95,6 @@ The first RentNest commit contains a prior JWT signing secret. The local replace
 
 ## Credits
 
-RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. Reuse permission was confirmed before integration.
+RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. The project owner confirmed permission to adapt and publish the team code and assets in this repository on December 11, 2026.
 
 Local photos illustrate synthetic listings and are provided under the [Unsplash License](https://unsplash.com/license). Sources are [hero](https://images.unsplash.com/photo-1600607687939-ce8a6c25118c), [courtyard](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0), [lightwell](https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3), [studio](https://images.unsplash.com/photo-1616486338812-3dadae4b4ace), and [terrace](https://images.unsplash.com/photo-1600607687920-4e2a09cf159d).

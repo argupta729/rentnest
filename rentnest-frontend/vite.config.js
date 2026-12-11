@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { env } from 'node:process'
+
+const apiPort = Number(env.RENTNEST_VITE_API_PORT || 5002)
 
 export default defineConfig({
   plugins: [react()],
@@ -7,6 +10,6 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5174,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:5002' },
+    proxy: { '/api': 'http://127.0.0.1:' + apiPort },
   },
 })

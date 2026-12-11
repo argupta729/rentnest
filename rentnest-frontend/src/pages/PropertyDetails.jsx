@@ -42,7 +42,10 @@ export default function PropertyDetails() {
   const { data, error, reload } = useResource('/properties/' + encodeURIComponent(id))
   if (error || !data) return <section className="shell page-section">
     <Link className="back-link" to="/properties">← All homes</Link>
-    {error ? <Failure message={error} retry={reload} /> : <Loading>Loading this home…</Loading>}
+    {error ? <>
+      <h1>Listing unavailable</h1>
+      <Failure message={error} retry={reload} />
+    </> : <Loading>Loading this home…</Loading>}
   </section>
 
   const { property } = data
