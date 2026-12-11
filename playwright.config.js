@@ -11,7 +11,7 @@ module.exports = defineConfig({
     timeout: 45000,
     reporter: 'list',
     use: {
-        baseURL: 'http://localhost:5174',
+        baseURL: 'http://127.0.0.1:5174',
         channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
         trace: 'retain-on-failure',
     },
@@ -20,7 +20,7 @@ module.exports = defineConfig({
             command: 'npm run migrate && npm start',
             url: 'http://127.0.0.1:5002/api/ready',
             reuseExistingServer: false,
-            env: { DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: '5002', APP_ORIGIN: 'http://localhost:5174' },
+            env: { DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: '5002', APP_ORIGIN: 'http://127.0.0.1:5174' },
         },
         {
             command: 'npm run dev --prefix rentnest-frontend',

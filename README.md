@@ -4,7 +4,7 @@ RentNest is a rental catalogue and listing manager. Visitors search published ho
 
 ## Run locally
 
-Install Node.js 24, npm and Docker with Compose. Use `http://localhost:5174` in the browser. The API binds to loopback on port 5002 and MySQL binds to loopback on 3307.
+Install Node.js 24, npm and Docker with Compose. Use `http://127.0.0.1:5174` in the browser. The API binds to loopback on port 5002 and MySQL binds to loopback on 3307.
 
 ```sh
 npm ci --ignore-scripts

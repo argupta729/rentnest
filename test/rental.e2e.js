@@ -54,7 +54,7 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
     await page.reload();
     await expect(page.getByRole('heading', { name: 'My listings' })).toBeVisible();
 
-    const tenantContext = await browser.newContext({ baseURL: 'http://localhost:5174' });
+    const tenantContext = await browser.newContext({ baseURL: 'http://127.0.0.1:5174' });
     try {
         const tenantPage = await tenantContext.newPage();
         await signUp(tenantPage, tenant, 'tenant');
@@ -84,7 +84,7 @@ test('owner publishes and edits a listing; tenant finds, saves and removes it', 
 });
 
 test('mobile navigation and form controls support keyboard use and pass axe', async ({ browser }) => {
-    const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:5174' });
+    const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://127.0.0.1:5174' });
     try {
         const page = await context.newPage();
         await page.goto('/');
