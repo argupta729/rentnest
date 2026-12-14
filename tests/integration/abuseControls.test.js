@@ -227,9 +227,12 @@ test('HTTPS accepts a configured mailbox and sanitized payload without contactin
 test('production flags fail closed and protected keys are never public', async () => {
     const response = await fetch(base + '/public-config');
     assert.deepEqual(Object.keys(await response.json()).sort(), ['contactEnabled', 'registrationEnabled', 'turnstileSiteKey']);
-    const productionEnv = { ...process.env, NODE_ENV: 'production', APP_ORIGIN: 'https://rentnest.example', DB_TLS: 'true',
+    const productionEnv = { ...process.env, NODE_ENV: 'production', APP_ORIGIN: 'https://rentnest.example',
+        DB_HOST: 'localhost', DB_TLS: 'true',
         REGISTRATION_ENABLED: 'true', TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' };
-    assert.throws(() => execFileSync(process.execPath, ['-e', "require('./backend/src/config/abuseConfig')"], { env: productionEnv, stdio: 'ignore' }));
+    assert.throws(() => execFileSync(process.execPath, ['-e', "require('./backend/src/config/abuseConfig')"],
+        { env: productionEnv, stdio: ['ignore', 'ignore', 'pipe'] }),
+    error => /Enabled public forms in production require both Turnstile keys/.test(error.stderr?.toString()));
     execFileSync(process.execPath, ['-e', `
         const assert = require('node:assert/strict');
         const app = require('./backend/src/app');
