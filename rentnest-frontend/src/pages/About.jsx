@@ -34,8 +34,38 @@ export default function About() {
       </div>
     </section>
     <section className="public-band" aria-labelledby="contributors">
-      <h2 id="contributors">Original contributors</h2>
-      <p>Divyanshi Tailor contributed navigation, landing, and listing-form work. Garima contributed catalogue, property-detail, dashboard, API, and schema work. Aryan Gupta integrated and extended the project.</p>
+      <h2 id="contributors">Maintainer &amp; contributors</h2>
+      <div className="contributors-grid">
+        <article className="contributor-card contributor-lead">
+          <p className="eyebrow">Lead Developer &amp; Project Maintainer</p>
+          <h3>Aryan Gupta</h3>
+          <p>
+            Led the full-stack development and integration of RentNest, spanning application architecture, MySQL database
+            integration, rental inquiry and gallery features, security hardening, automated testing, repository
+            management, and release engineering.
+          </p>
+          <p className="contributor-meta">
+            <a href="https://github.com/argupta729" target="_blank" rel="noopener noreferrer">
+              GitHub · github.com/argupta729
+            </a>
+          </p>
+        </article>
+        <article className="contributor-card">
+          <p className="eyebrow">Original Team Contributions</p>
+          <h3>Early collaborative foundation</h3>
+          <p>RentNest began as a collaborative project before its subsequent full-stack development and integration:</p>
+          <ul className="contributor-list">
+            <li>
+              <strong>Divyanshi Tailor</strong> — original team contributor, including navigation, landing page, and
+              listing interface contributions.
+            </li>
+            <li>
+              <strong>Garima</strong> — original team contributor, including property workflows, catalogue, dashboard,
+              API, and database contributions.
+            </li>
+          </ul>
+        </article>
+      </div>
       <Link className="back-link" to="/faq">Read the RentNest FAQs →</Link>
     </section>
   </div>

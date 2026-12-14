@@ -22,8 +22,12 @@ export default function Footer() {
           .map(([label, to]) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
       </nav>)}
     </div>
-    <div className="footer-bottom"><small>© {new Date().getFullYear()} RentNest</small>
-      <Link to="/about#contributors">Original project contributors</Link>
+    <div className="footer-bottom">
+      <small>
+        © {new Date().getFullYear()} RentNest · Maintained by{' '}
+        <a href="https://github.com/argupta729" target="_blank" rel="noopener noreferrer">Aryan Gupta</a>
+      </small>
+      <Link to="/about#contributors">Maintainer &amp; contributors</Link>
     </div>
   </div></footer>
 }

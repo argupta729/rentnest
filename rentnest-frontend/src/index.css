@@ -333,6 +333,17 @@ textarea { resize: vertical; }
 .public-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem 2rem; }
 .public-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .public-columns h3 { font-family: var(--serif); font-size: 1.35rem; margin: 0 0 .4rem; }
+.contributors-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1rem; margin: 1rem 0 1.25rem; }
+.contributor-card { padding: 1.15rem 1.25rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); }
+.contributor-lead { border-color: #9cb2a2; background: #f2f6ef; }
+.contributor-card .eyebrow { margin-bottom: .45rem; }
+.contributor-card h3 { font-family: var(--serif); font-size: 1.4rem; font-weight: 400; margin: 0 0 .5rem; }
+.contributor-card p { color: var(--muted); margin-bottom: .65rem; }
+.contributor-card p:last-child { margin-bottom: 0; }
+.contributor-meta a { color: var(--accent); font-weight: 670; text-underline-offset: .2rem; }
+.contributor-list { margin: 0; padding-left: 1.15rem; color: var(--muted); display: grid; gap: .45rem; }
+.contributor-list strong { color: var(--ink); }
+@media (max-width: 760px) { .contributors-grid { grid-template-columns: 1fr; } }
 .faq-band { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: .6rem 1.4rem; margin-top: 2rem; scroll-margin-top: 2rem; }
 .faq-band details { border-bottom: 1px solid var(--line); }
 .faq-band summary { cursor: pointer; padding: .8rem 0; font-weight: 650; }

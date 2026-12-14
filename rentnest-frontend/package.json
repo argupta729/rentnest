@@ -1,7 +1,9 @@
 {
   "name": "rentnest-web",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "RentNest React and Vite frontend application",
+  "author": "Aryan Gupta (https://github.com/argupta729)",
   "type": "module",
   "scripts": {
     "dev": "vite",
