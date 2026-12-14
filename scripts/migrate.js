@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const { readdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
-const pool = require('../config/db');
+const pool = require('../backend/src/config/db');
 
 async function migrate() {
     const connection = await pool.getConnection();
@@ -16,7 +16,7 @@ async function migrate() {
                 applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         `);
-        const directory = path.join(__dirname, '../db/migrations');
+        const directory = path.join(__dirname, '../database/migrations');
         for (const version of (await readdir(directory)).filter(name => name.endsWith('.sql')).sort()) {
             const sql = await readFile(path.join(directory, version), 'utf8');
             const checksum = createHash('sha256').update(sql).digest('hex');

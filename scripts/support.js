@@ -1,5 +1,5 @@
 const mysql = require('mysql2/promise');
-const { database } = require('../config/env');
+const { database } = require('../backend/src/config/env');
 
 async function main() {
     const [action, id, extra] = process.argv.slice(2);

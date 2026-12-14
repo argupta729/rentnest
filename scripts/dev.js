@@ -1,9 +1,12 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 
-const backend = spawn(process.execPath, ['--watch', 'server.js'], { stdio: 'inherit' });
-const frontend = spawn(process.execPath, ['node_modules/vite/bin/vite.js'], {
-    cwd: path.join(__dirname, '../rentnest-frontend'),
+const frontendDir = path.join(__dirname, '../frontend');
+const viteBin = require.resolve('vite/bin/vite.js', { paths: [frontendDir, path.join(__dirname, '..')] });
+
+const backend = spawn(process.execPath, ['--watch', 'backend/src/server.js'], { stdio: 'inherit' });
+const frontend = spawn(process.execPath, [viteBin], {
+    cwd: frontendDir,
     stdio: 'inherit',
 });
 let stopping = false;

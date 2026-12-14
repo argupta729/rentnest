@@ -1,5 +1,5 @@
-const pool = require('../config/db');
-const { processDueOutbox } = require('../lib/contactOutbox');
+const pool = require('../backend/src/config/db');
+const { processDueOutbox } = require('../backend/src/services/contactOutbox');
 
 async function run() {
     const summary = await processDueOutbox({ limit: 25 });

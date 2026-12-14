@@ -1,6 +1,6 @@
-const pool = require('../config/db');
-const { cleanDue } = require('../lib/imageCleanup');
-const { enabled } = require('../lib/imageStorage');
+const pool = require('../backend/src/config/db');
+const { cleanDue } = require('../backend/src/services/imageCleanup');
+const { enabled } = require('../backend/src/services/imageStorage');
 
 async function run() {
     if (!enabled) throw new Error('Image storage is disabled.');

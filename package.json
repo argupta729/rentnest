@@ -2,22 +2,27 @@
   "name": "rentnest",
   "version": "1.0.0",
   "description": "RentNest full-stack rental catalogue, inquiry workflow, and listing management platform",
-  "main": "server.js",
+  "main": "backend/src/server.js",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
     "env": "node scripts/setup-env.js",
     "db:up": "docker compose up -d --wait mysql",
     "migrate": "node scripts/migrate.js",
-    "seed": "node scripts/seed.js",
-    "start": "node server.js",
-    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "seed": "node database/seeds/seed.js",
+    "start": "node backend/src/server.js",
+    "test": "node --test --test-concurrency=1 tests/integration/*.test.js",
     "test:e2e": "playwright test",
     "dev": "node scripts/dev.js",
     "setup": "npm run env && npm run db:up && npm run migrate && npm run seed",
-    "build": "npm run build --prefix rentnest-frontend",
-    "lint": "npm run lint --prefix rentnest-frontend && node scripts/check-syntax.js",
+    "build": "npm run build --workspace=frontend",
+    "lint": "npm run lint --workspace=frontend && node scripts/check-syntax.js",
     "support": "node scripts/support.js",
     "mail:process": "node scripts/process-contact-mail.js",
-    "images:clean": "node scripts/clean-images.js"
+    "images:clean": "node scripts/clean-images.js",
+    "verify:tree": "node scripts/verify-tree.js"
   },
   "keywords": [
     "rentnest",
@@ -34,19 +39,6 @@
   },
   "license": "ISC",
   "type": "commonjs",
-  "dependencies": {
-    "aws4fetch": "^1.0.20",
-    "bcryptjs": "^3.0.3",
-    "dotenv": "^17.4.2",
-    "express": "^5.3.0",
-    "express-rate-limit": "^8.7.6",
-    "helmet": "^9.0.0",
-    "jsonwebtoken": "^9.0.3",
-    "multer": "^2.5.0",
-    "mysql2": "^3.26.6",
-    "nodemailer": "^10.6.7",
-    "sharp": "^0.35.6"
-  },
   "private": true,
   "engines": {
     "node": "24.x"

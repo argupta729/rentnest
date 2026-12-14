@@ -1,12 +1,24 @@
 const { spawnSync } = require('node:child_process');
-const { readdirSync } = require('node:fs');
+const { readdirSync, statSync } = require('node:fs');
 const path = require('node:path');
 
-const folders = ['config', 'controllers', 'lib', 'middleware', 'routes', 'scripts', 'test'];
+function collectJsFiles(directory) {
+    const results = [];
+    for (const entry of readdirSync(directory)) {
+        const fullPath = path.join(directory, entry);
+        if (statSync(fullPath).isDirectory()) {
+            results.push(...collectJsFiles(fullPath));
+        } else if (entry.endsWith('.js')) {
+            results.push(fullPath);
+        }
+    }
+    return results;
+}
+
+const roots = ['backend/src', 'database/seeds', 'scripts', 'tests'];
 const files = [
-    'app.js', 'server.js', 'playwright.config.js',
-    ...folders.flatMap(folder => readdirSync(folder)
-        .filter(name => name.endsWith('.js')).map(name => path.join(folder, name))),
+    'playwright.config.js',
+    ...roots.flatMap(collectJsFiles),
 ];
 for (const file of files) {
     const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });
