@@ -146,6 +146,8 @@ test('production frontend bundle contains no source maps or sensitive configurat
         process.env.DEMO_PASSWORD,
         process.env.CONTACT_RECIPIENT_EMAIL,
         process.env.SMTP_PASSWORD,
+        process.env.BREVO_API_KEY,
+        process.env.TURNSTILE_SECRET_KEY,
     ].filter(value => value && value.length >= 6);
 
     for (const file of files) {

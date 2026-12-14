@@ -8,6 +8,14 @@ const { after, before, test } = require('node:test');
 require('dotenv').config({ quiet: true });
 
 process.env.NODE_ENV = 'test';
+// The legacy suite shares one source address. Dedicated tests exercise production defaults.
+process.env.API_LIMIT_PER_MINUTE = '300';
+process.env.REGISTRATION_LIMIT_PER_IP = '20';
+process.env.LOGIN_LIMIT_PER_IP = '20';
+process.env.CONTACT_LIMIT_PER_IP = '8';
+process.env.PROPERTIES_PER_OWNER = '40';
+process.env.DAILY_PROPERTY_LIMIT = '100';
+process.env.DAILY_INQUIRIES_PER_TENANT = '40';
 process.env.DB_NAME = process.env.DB_TEST_NAME || 'rentnest_test';
 if (process.env.DB_NAME !== 'rentnest_test') throw new Error('API tests require the RentNest test database');
 
@@ -369,6 +377,18 @@ function galleryBody(images, files = [], version = gallery.imageRevision) {
 }
 const imagePath = () => '/properties/mine/' + imageListing + '/images';
 const writeGallery = (body, session = owner) => request(imagePath(), { method: 'PUT', body, session });
+
+test('public listings hide unapproved external image URLs without changing the stored owner value', async () => {
+    const image = 'https://images.example.test/example.jpg';
+    const created = await request('/properties', { method: 'POST', session: owner, body: { ...listing, image, published: true } });
+    assert.equal(created.status, 201);
+    const stored = await request('/properties/mine/' + created.data.id, { session: owner });
+    assert.equal(stored.data.property.image, image);
+    const result = await request('/properties/' + created.data.id);
+    assert.equal(result.status, 200);
+    assert.equal(result.data.property.image, null);
+    assert.equal(result.headers.get('referrer-policy'), 'no-referrer');
+});
 
 test('image upload rejects anonymous, tenant and cross-owner requests', async () => {
     const created = await request('/properties', { method: 'POST', session: owner, body: { ...listing, image: '/homes/studio.jpg' } });

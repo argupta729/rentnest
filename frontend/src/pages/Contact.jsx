@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
+import { useResource } from '../hooks/useResource'
+import Turnstile from '../components/Turnstile'
+import { Failure, Loading } from '../components/Feedback'
 
 const categories = { account: 'Account', listing: 'Listing', inquiry: 'Rental inquiry', feedback: 'Feedback', other: 'Other' }
 const fields = [
@@ -10,6 +13,9 @@ const fields = [
 ]
 
 export default function Contact() {
+  const config = useResource('/public-config')
+  const [token, setToken] = useState(null)
+  const [challenge, setChallenge] = useState(0)
   const request = useRef(null)
   const locked = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -28,14 +34,16 @@ export default function Contact() {
     setErrors({})
     setBusy(true)
     try {
-      const saved = await api('/contact', { method: 'POST', body, idempotencyKey: request.current.key })
-      setReference({ id: saved.id, notificationStatus: saved.notificationStatus })
+      const saved = await api('/contact', { method: 'POST', body: { ...body, challengeToken: token }, idempotencyKey: request.current.key })
+      setReference(saved.id)
     } catch (failure) {
       setError(failure.message)
       setErrors(failure.fields || {})
     } finally {
       locked.current = false
       setBusy(false)
+      setToken(null)
+      setChallenge(value => value + 1)
     }
   }
 
@@ -55,18 +63,16 @@ export default function Contact() {
     </div>
     <section className="contact-panel" aria-labelledby="message-heading">
       <h2 id="message-heading">Send a message</h2>
+      {config.error && <Failure message={config.error} retry={config.reload} />}
+      {!config.data && !config.error && <Loading>Checking support availability…</Loading>}
+      {config.data && !config.data.contactEnabled && <p role="status">The contact form is temporarily paused.</p>}
       {reference ? <div role="status" className="notice success">
-        <p>
-          Your message has been saved. Support reference: {reference.id}.{' '}
-          {reference.notificationStatus === 'accepted'
-            ? 'Our support team has been notified by email.'
-            : 'Our support team can review it using this reference.'}
-        </p>
+        <p>Your message has been saved. Support reference: {reference}. Our support team can review it using this reference.</p>
         <button type="button" className="button button-outline" onClick={() => {
           setReference(null)
           request.current = null
         }}>Send another message</button>
-      </div> : <form className="stack-form" onSubmit={submit} aria-busy={busy}>
+      </div> : config.data?.contactEnabled && <form className="stack-form" onSubmit={submit} aria-busy={busy}>
         {error && <p className="notice error" role="alert">{error}</p>}
         {fields.map(({ name, label, ...rules }) => <div key={name}>
           <label htmlFor={`contact-${name}`}>{label}</label>
@@ -85,7 +91,8 @@ export default function Contact() {
           {fieldError('message')}
         </div>
         <div hidden><input name="website" tabIndex={-1} autoComplete="off" /></div>
-        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Sending message…' : 'Send message'}</button>
+        {config.data.turnstileSiteKey && <Turnstile key={challenge} siteKey={config.data.turnstileSiteKey} action="contact" onToken={setToken} />}
+        <button type="submit" className="button button-primary" disabled={busy || (config.data.turnstileSiteKey && !token)}>{busy ? 'Sending message…' : 'Send message'}</button>
       </form>}
     </section>
   </div>

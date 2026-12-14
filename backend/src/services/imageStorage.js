@@ -23,8 +23,8 @@ function s3Storage() {
         !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket || '') || !accessKeyId || !secretAccessKey || !region) {
         throw new Error('Configure the private S3-compatible image bucket.');
     }
-    const client = new AwsClient({ accessKeyId, secretAccessKey, region, service: 's3', retries: 1 });
-    async function request(key, method, body) {
+    const client = new AwsClient({ accessKeyId, secretAccessKey, region, service: 's3', retries: 0 });
+    async function request(key, method, body, maxBytes) {
         if (!keyPattern.test(key)) throw new Error('Invalid image storage key.');
         const response = await client.fetch(new URL(`/${bucket}/rentnest/${key}`, endpoint), {
             method, body, redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -38,13 +38,22 @@ function s3Storage() {
             await response.body?.cancel();
             throw new Error('Object storage rejected the request.');
         }
-        if (method === 'GET') return Buffer.from(await response.arrayBuffer());
+        if (method === 'GET') {
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response.body) {
+                size += chunk.length;
+                if (size > maxBytes) throw new Error('Stored photo exceeds its byte reservation.');
+                chunks.push(chunk);
+            }
+            return Buffer.concat(chunks, size);
+        }
         await response.body?.cancel();
         return null;
     }
     return {
         put: (key, bytes) => request(key, 'PUT', bytes),
-        read: key => request(key, 'GET'),
+        read: (key, maxBytes) => request(key, 'GET', undefined, maxBytes),
         remove: key => request(key, 'DELETE'),
     };
 }

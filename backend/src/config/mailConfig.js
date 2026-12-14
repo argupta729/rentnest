@@ -1,15 +1,8 @@
 const { production } = require('./env');
+const { flag } = require('./abuseConfig');
 
-const emailPattern = /^[^\s@<>]+@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d]{2,63}$/i;
+const emailPattern = /^[a-z\d!#$%&'*+/=?^_`{|}~.-]+@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d]{2,63}$/i;
 const controlChars = /[\r\n\0\x00-\x1f\x7f]/;
-
-function parseBooleanFlag(name, fallback = false) {
-    const raw = process.env[name];
-    if (raw === undefined || raw === '') return fallback;
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    throw new Error(`${name} must be "true" or "false"`);
-}
 
 function parseMailbox(value) {
     if (!value || controlChars.test(value)) return null;
@@ -32,12 +25,16 @@ function parsePort(value, fallback) {
 }
 
 function readMailConfig() {
-    const enabled = parseBooleanFlag('MAIL_ENABLED', false);
-    const secure = parseBooleanFlag('SMTP_SECURE', false);
+    const enabled = flag('MAIL_ENABLED', false);
+    const secure = flag('SMTP_SECURE', false);
     const port = parsePort(process.env.SMTP_PORT, secure ? 465 : 587);
     const host = (process.env.SMTP_HOST || '').trim();
     const user = (process.env.SMTP_USER || '').trim();
     const password = process.env.SMTP_PASSWORD || '';
+    const provider = process.env.MAIL_TRANSPORT || 'smtp';
+    if (!['smtp', 'brevo'].includes(provider)) throw new Error('Invalid MAIL_TRANSPORT');
+    const brevoApiKey = process.env.BREVO_API_KEY || '';
+    if (controlChars.test(brevoApiKey)) throw new Error('Invalid BREVO_API_KEY');
     const recipientRaw = (process.env.CONTACT_RECIPIENT_EMAIL || '').trim();
     const fromRaw = (process.env.MAIL_FROM || '').trim();
 
@@ -56,11 +53,12 @@ function readMailConfig() {
     if (enabled) {
         if (!recipientRaw) throw new Error('CONTACT_RECIPIENT_EMAIL is required when MAIL_ENABLED=true');
         if (!fromRaw) throw new Error('MAIL_FROM is required when MAIL_ENABLED=true');
-        if (!host) throw new Error('SMTP_HOST is required when MAIL_ENABLED=true');
+        if (provider === 'smtp' && !host) throw new Error('SMTP_HOST is required for SMTP delivery');
+        if (provider === 'brevo' && !brevoApiKey) throw new Error('BREVO_API_KEY is required for HTTPS delivery');
     }
 
     return {
-        enabled,
+        enabled, provider, brevoApiKey,
         recipientEmail: recipientRaw,
         from: fromRaw,
         smtp: {

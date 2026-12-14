@@ -2,6 +2,8 @@ const { randomBytes } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const { startSession, clearSession } = require('../middleware/session');
+const { reserve } = require('../services/quotas');
+const { verifyChallenge } = require('../services/challenge');
 
 const workFactor = 12;
 const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString('hex'), workFactor);
@@ -24,6 +26,11 @@ exports.register = async (req, res) => {
             message: 'Enter a name, valid email, supported account type and a password of at least 12 characters and at most 72 bytes.',
         });
     }
+    await reserve({ registration: 1 });
+    let verified;
+    try { verified = await verifyChallenge(req.body?.challengeToken, 'register'); }
+    catch { return res.status(503).json({ message: 'Verification is temporarily unavailable. Please try again.' }); }
+    if (!verified) return res.status(400).json({ message: 'Complete the verification again and resubmit.' });
     try {
         const hash = await bcrypt.hash(input.password, workFactor);
         await pool.execute(

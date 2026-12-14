@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS resource_quotas (
+    resource VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    utc_day DATE NOT NULL,
+    used BIGINT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB

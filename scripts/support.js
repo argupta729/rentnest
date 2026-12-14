@@ -50,7 +50,8 @@ async function main() {
                 `UPDATE contact_email_outbox
                  SET status = 'pending', attempt_count = 0, next_attempt_at = CURRENT_TIMESTAMP,
                      locked_at = NULL, lock_token = NULL, last_error_code = NULL
-                 WHERE submission_id = ? AND status IN ('failed', 'pending')`, [id]
+                 WHERE submission_id = ? AND status IN ('failed', 'pending')
+                     AND (last_error_code IS NULL OR last_error_code NOT IN ('DELIVERY_AMBIGUOUS', 'SMTP_DELIVERY_AMBIGUOUS'))`, [id]
             );
             console.log(result.affectedRows ? 'Queued email notification for retry.' : 'No retryable email notification for that reference.');
         } else {

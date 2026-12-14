@@ -5,6 +5,7 @@ const { after, before, test } = require('node:test');
 require('dotenv').config({ quiet: true });
 
 process.env.NODE_ENV = 'test';
+process.env.CONTACT_LIMIT_PER_IP = '20';
 process.env.DB_NAME = process.env.DB_TEST_NAME || 'rentnest_test';
 if (process.env.DB_NAME !== 'rentnest_test') throw new Error('Email tests require the RentNest test database');
 
@@ -114,7 +115,9 @@ test('contact submission queues and dispatches email with correct recipient, Rep
     const res = await postContact(payload, key);
     assert.equal(res.status, 201);
     assert.equal(res.data.received, true);
-    assert.equal(res.data.notificationStatus, 'accepted');
+    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
+    assert.equal(sentMessages.length, 0, 'HTTP submission must not dispatch mail');
+    assert.equal((await processDueOutbox({ submissionId: res.data.id })).sent, 1);
     const rawJson = JSON.stringify(res.data);
     assert.ok(!rawJson.includes(testRecipient));
     assert.ok(!rawJson.includes('smtp-secret-user'));
@@ -146,7 +149,7 @@ test('contact submission queues and dispatches email with correct recipient, Rep
     const retry = await postContact(payload, key);
     assert.equal(retry.status, 200);
     assert.equal(retry.data.id, res.data.id);
-    assert.equal(retry.data.notificationStatus, 'accepted');
+    assert.equal((await processDueOutbox({ submissionId: res.data.id })).processed, 0);
     assert.equal(sentMessages.length, 1);
 });
 
@@ -177,7 +180,7 @@ test('disabled email configuration stores submission without sending and leaves 
         message: 'Testing that disabled mail still stores the message cleanly.',
     });
     assert.equal(res.status, 201);
-    assert.equal(res.data.notificationStatus, 'pending');
+    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
     assert.equal(called, 0);
 
     const workerResult = await processDueOutbox();
@@ -225,10 +228,11 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
         message: 'This submission encounters an initial SMTP timeout and should recover.',
     });
     assert.equal(res.status, 201);
-    assert.equal(res.data.notificationStatus, 'pending');
+    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
     assert.ok(!JSON.stringify(res.data).includes('ETIMEDOUT'));
     assert.ok(!JSON.stringify(res.data).includes('secret-host'));
 
+    assert.equal((await processDueOutbox({ submissionId: res.data.id })).retried, 1);
     const [[afterFirstFail]] = await pool.execute(
         'SELECT status, attempt_count, next_attempt_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
         [res.data.id]
@@ -248,7 +252,7 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
         [res.data.id]
     );
     fail = false;
-    const summary = await processDueOutbox({ limit: 25 });
+    const summary = await processDueOutbox({ submissionId: res.data.id });
     assert.ok(summary.sent >= 1);
 
     const [[recovered]] = await pool.execute(
@@ -276,7 +280,7 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
         'UPDATE contact_email_outbox SET attempt_count = max_attempts - 1, next_attempt_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE submission_id = ?',
         [ex.data.id]
     );
-    const exhaustedRun = await processDueOutbox({ limit: 25 });
+    const exhaustedRun = await processDueOutbox({ submissionId: ex.data.id });
     assert.ok(exhaustedRun.failed >= 1);
     const [[failedRow]] = await pool.execute(
         'SELECT status, attempt_count, next_attempt_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
@@ -357,4 +361,18 @@ test('header injection payloads are rejected and HTML escaping and error classif
     assert.equal(escapeHtml('<a href="x">\'&</a>'), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&lt;/a&gt;');
     assert.equal(classifyMailError({ code: 'EAUTH' }), 'SMTP_AUTH_FAILED');
     assert.equal(classifyMailError({ code: 'ETIMEDOUT', command: 'DATA' }), 'SMTP_DELIVERY_AMBIGUOUS');
+});
+
+test('Nodemailer generates a private envelope and Reply-To with a local stream transport', async () => {
+    const nodemailer = require('nodemailer');
+    const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, disableFileAccess: true, disableUrlAccess: true });
+    const testSender = 'stream-test@rentnest.example';
+    const message = buildContactNotificationEmail({
+        id: 123, sender_name: 'Synthetic sender', email: testSender, subject: 'Synthetic message',
+        message: 'No email is sent by this transport.', category: 'feedback', created_at: new Date(),
+    }, { from: testFrom, recipientEmail: testRecipient });
+    const generated = await transport.sendMail(message);
+    assert.deepEqual(generated.envelope.to, [testRecipient]);
+    assert.ok(generated.message.toString().includes('Reply-To: Synthetic sender <' + testSender + '>'));
+    assert.ok(!generated.envelope.to.includes(testSender));
 });

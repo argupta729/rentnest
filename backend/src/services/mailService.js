@@ -154,36 +154,63 @@ function buildContactNotificationEmail(submission, mailConfig) {
 }
 
 function classifyMailError(error) {
-    if (!error) return 'SMTP_ERROR';
-    const code = String(error.code || '');
-    const responseCode = Number(error.responseCode);
-    if (code === 'MAIL_CONFIG_INVALID') return 'MAIL_CONFIG_INVALID';
+    const code = String(error?.code || '');
+    if (['MAIL_CONFIG_INVALID', 'HTTPS_REJECTED', 'HTTPS_TRANSIENT', 'DELIVERY_AMBIGUOUS'].includes(code)) return code;
+    const responseCode = Number(error?.responseCode);
     if (code === 'EAUTH' || responseCode === 535 || responseCode === 534) return 'SMTP_AUTH_FAILED';
-    if ((code === 'ETIMEDOUT' || code === 'ECONNRESET') && error.command === 'DATA') {
-        return 'SMTP_DELIVERY_AMBIGUOUS';
-    }
-    if (code === 'ETIMEDOUT' || code === 'ESOCKET') return 'SMTP_TIMEOUT';
-    if (['ECONNREFUSED', 'ENOTFOUND', 'ECONNRESET', 'EHOSTUNREACH', 'EDNS'].includes(code)) {
-        return 'SMTP_CONNECTION_ERROR';
-    }
     if (responseCode >= 500 && responseCode < 600) return 'SMTP_REJECTED';
     if (responseCode >= 400 && responseCode < 500) return 'SMTP_TRANSIENT';
-    return 'SMTP_ERROR';
+    if (['DATA', 'DOT'].includes(error?.command)) return 'SMTP_DELIVERY_AMBIGUOUS';
+    if (code === 'ETIMEDOUT' || code === 'ESOCKET') return 'SMTP_TIMEOUT';
+    if (['ECONNREFUSED', 'ENOTFOUND', 'ECONNRESET', 'EHOSTUNREACH', 'EDNS', 'ECONNECTION'].includes(code)) {
+        return 'SMTP_CONNECTION_ERROR';
+    }
+    return 'DELIVERY_AMBIGUOUS';
+}
+
+function deliveryError(code) {
+    return Object.assign(new Error('Mail transport failed'), { code });
+}
+
+function mailbox(value) {
+    if (typeof value === 'object') return { email: value.address, name: value.name };
+    const match = /^(.*?)<([^<>]+)>$/.exec(value);
+    return match ? { email: match[2].trim(), name: stripHeaderControls(match[1]).replace(/^"|"$/g, '') } : { email: value };
+}
+
+function httpsTransport(apiKey, fetchRequest = fetch) {
+    return { async sendMail(message) {
+        let response;
+        try {
+            response = await fetchRequest('https://api.brevo.com/v3/smtp/email', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+                headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
+                body: JSON.stringify({ sender: mailbox(message.from), to: [mailbox(message.to)],
+                    replyTo: mailbox(message.replyTo), subject: message.subject,
+                    textContent: message.text, htmlContent: message.html, headers: message.headers }),
+            });
+        } catch { throw deliveryError('DELIVERY_AMBIGUOUS'); }
+        await response.body?.cancel().catch(() => {});
+        if (response.ok) return {};
+        if (response.status === 429) throw deliveryError('HTTPS_TRANSIENT');
+        if (response.status >= 400 && response.status < 500 && response.status !== 408) throw deliveryError('HTTPS_REJECTED');
+        throw deliveryError('DELIVERY_AMBIGUOUS');
+    } };
 }
 
 function resolveTransport(mailConfig) {
     if (customTransport) return customTransport;
+    if (mailConfig.provider === 'brevo') return httpsTransport(mailConfig.brevoApiKey);
     return nodemailer.createTransport({
-        host: mailConfig.smtp.host,
-        port: mailConfig.smtp.port,
-        secure: mailConfig.smtp.secure,
-        requireTLS: mailConfig.smtp.requireTLS,
-        auth: mailConfig.smtp.auth,
+        ...mailConfig.smtp,
+        pool: true,
+        maxConnections: 1,
+        maxRequeues: 0,
         disableFileAccess: true,
         disableUrlAccess: true,
-        connectionTimeout: 8000,
-        greetingTimeout: 8000,
-        socketTimeout: 10000,
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 8000,
     });
 }
 
@@ -194,13 +221,18 @@ async function sendContactNotification(submission, configOverride) {
     }
     const message = buildContactNotificationEmail(submission, mailConfig);
     const transport = resolveTransport(mailConfig);
+    let timer;
     try {
-        const info = await transport.sendMail(message);
+        const deadline = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(deliveryError('DELIVERY_AMBIGUOUS')), 15000);
+        });
+        const info = await Promise.race([transport.sendMail(message), deadline]);
         const messageId = typeof info?.messageId === 'string'
             ? stripHeaderControls(info.messageId).slice(0, 255)
             : null;
         return { sent: true, skipped: false, messageId };
     } finally {
+        clearTimeout(timer);
         if (!customTransport && typeof transport.close === 'function') {
             transport.close();
         }
@@ -214,5 +246,6 @@ module.exports = {
     escapeHtml,
     buildContactNotificationEmail,
     classifyMailError,
+    httpsTransport,
     sendContactNotification,
 };

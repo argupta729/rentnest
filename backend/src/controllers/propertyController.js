@@ -1,5 +1,7 @@
+const { ownerProperties, imageUploads, maintenance } = require('../config/abuseConfig');
+const { reserve, lockUser, QuotaExceeded } = require('../services/quotas');
 const { rowsForListing, manifest } = require('../services/propertyImages');
-const { maxImages, maxBytes } = require('../config/imageConfig');
+const { maxImages, maxBytes, legacyOrigin } = require('../config/imageConfig');
 const { enabled: imagesEnabled } = require('../services/imageStorage');
 const pool = require('../config/db');
 const transaction = require('../services/transaction');
@@ -71,6 +73,11 @@ async function writeFeatures(connection, propertyId, input) {
 }
 
 function formatProperty(property) {
+    const proposed = property.image || '';
+    const external = URL.parse(proposed);
+    const isLocal = /^\/homes\/[a-z0-9-]+\.jpg$/.test(proposed) || /^\/api\/property-images\/[0-9a-f-]{36}\.webp$/.test(proposed);
+    const isApproved = legacyOrigin && external?.origin === legacyOrigin && !external.username &&
+        !external.password && !external.search && !external.hash;
     const formatted = {
         id: property.id,
         title: property.title,
@@ -81,7 +88,7 @@ function formatProperty(property) {
         property_type: property.property_type,
         bedrooms: property.bedrooms,
         area_sqft: property.area_sqft,
-        image: property.image,
+        image: isLocal || isApproved ? proposed : null,
         created_at: property.created_at,
         furnishing: property.furnishing ?? null,
         amenities: typeof property.amenities === 'string' ? JSON.parse(property.amenities) : property.amenities ?? [],
@@ -189,6 +196,10 @@ exports.addProperty = async (req, res) => {
     const input = listing(req.body, true);
     if (!input) return invalid(res);
     const propertyId = await transaction(async connection => {
+        await lockUser(connection, req.user.id);
+        const [[{ total }]] = await connection.execute('SELECT COUNT(*) AS total FROM properties WHERE owner_id = ?', [req.user.id]);
+        if (total >= ownerProperties) throw new QuotaExceeded(3600, 'This owner has reached the listing limit.');
+        await reserve({ property: 1 }, connection);
         const [result] = await connection.execute(`
             INSERT INTO properties
                 (title, description, rent, city, location, property_type, bedrooms, area_sqft, image, published, owner_id)
@@ -275,4 +286,4 @@ exports.unsave = async (req, res) => {
     res.sendStatus(204);
 };
 
-exports.imageSettings = (_req, res) => res.json({ enabled: imagesEnabled, maxImages, maxBytes });
+exports.imageSettings = (_req, res) => res.json({ enabled: imagesEnabled && imageUploads && !maintenance, maxImages, maxBytes, legacyOrigin });

@@ -4,6 +4,8 @@ const multer = require('multer');
 const { maxImages, maxBytes } = require('../config/imageConfig');
 const { sameOrigin, requireSession, requireCsrf, requireRole } = require('../middleware/session');
 const images = require('../controllers/imageController');
+const { imageUploads } = require('../config/abuseConfig');
+const { availability, quotaMiddleware } = require('../services/quotas');
 
 const upload = multer({
     limits: { fileSize: maxBytes, files: maxImages, fields: 1, fieldSize: 8192, parts: maxImages + 2 },
@@ -41,7 +43,7 @@ function parse(req, res, next) {
 }
 
 router.put('/properties/mine/:id/images', sameOrigin, requireSession, requireCsrf, requireRole('owner'),
-    images.requireImageOwner, limit, parse, images.update);
+    availability(imageUploads, 'Photo changes are paused.'), images.requireImageOwner, limit, quotaMiddleware('upload'), parse, images.update);
 router.get('/property-images/:key', images.read, images.read);
 
 module.exports = router;

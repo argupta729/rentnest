@@ -2,12 +2,17 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
 import { useSession } from '../hooks/session'
+import { useResource } from '../hooks/useResource'
+import Turnstile from '../components/Turnstile'
 import { Failure, Loading } from '../components/Feedback'
 
 export default function Account({ register = false }) {
   const { user, pending, login } = useSession()
   const navigate = useNavigate()
   const { state } = useLocation()
+  const config = useResource(register ? '/public-config' : null)
+  const [token, setToken] = useState(null)
+  const [challenge, setChallenge] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -21,7 +26,7 @@ export default function Account({ register = false }) {
     const body = Object.fromEntries(new FormData(event.currentTarget))
     try {
       if (register) {
-        await api('/auth/register', { method: 'POST', body })
+        await api('/auth/register', { method: 'POST', body: { ...body, challengeToken: token } })
         navigate('/login', { state: { registered: true, from: next }, replace: true })
       } else {
         await login(body)
@@ -31,6 +36,7 @@ export default function Account({ register = false }) {
       setError(failure.message)
     } finally {
       setBusy(false)
+      if (register) { setToken(null); setChallenge(value => value + 1) }
     }
   }
 
@@ -43,7 +49,10 @@ export default function Account({ register = false }) {
       <h1>{register ? 'Create an account' : 'Welcome back.'}</h1>
       {state?.registered && !register && <p className="notice success" role="status">Account created. Log in to continue.</p>}
       {error && <Failure message={error} />}
-      <form onSubmit={submit} className="stack-form">
+      {register && config.error && <Failure message={config.error} retry={config.reload} />}
+      {register && !config.data && !config.error && <Loading>Checking registration availability…</Loading>}
+      {register && config.data && !config.data.registrationEnabled && <p role="status">Registration is temporarily paused.</p>}
+      {(!register || config.data?.registrationEnabled) && <form onSubmit={submit} className="stack-form">
         {register && <label>Full name<input name="name" autoComplete="name" maxLength="80" required /></label>}
         <label>Email<input type="email" name="email" autoComplete="email" maxLength="254" required /></label>
         <div>
@@ -66,8 +75,9 @@ export default function Account({ register = false }) {
               <span>Owner<small>List homes and reply to tenants.</small></span></label>
           </fieldset>
         </>}
-        <button className="button button-primary" disabled={busy}>{busy ? 'Submitting…' : register ? 'Create account' : 'Log in'}</button>
-      </form>
+        {register && config.data.turnstileSiteKey && <Turnstile key={challenge} siteKey={config.data.turnstileSiteKey} action="register" onToken={setToken} />}
+        <button className="button button-primary" disabled={busy || (register && config.data.turnstileSiteKey && !token)}>{busy ? 'Submitting…' : register ? 'Create account' : 'Log in'}</button>
+      </form>}
       <p className="auth-switch">{register ? 'Already have an account?' : 'New to RentNest?'}{' '}
         <Link to={register ? '/login' : '/register'} state={{ from: next }}>{register ? 'Log in' : 'Create an account'}</Link>
       </p>

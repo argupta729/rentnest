@@ -1,4 +1,5 @@
 const { readFileSync } = require('node:fs');
+const { isIP } = require('node:net');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '../../..');
@@ -37,6 +38,9 @@ if (Buffer.byteLength(jwtSecret) < 32) throw new Error('JWT_SECRET must be at le
 const databaseHost = required('DB_HOST');
 const databaseTLS = process.env.DB_TLS === 'true';
 if (production && !databaseTLS) throw new Error('Production MySQL requires DB_TLS=true');
+if (databaseTLS && isIP(databaseHost)) {
+    throw new Error('DB_HOST must be a DNS hostname matching the MySQL TLS certificate');
+}
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
     throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5');

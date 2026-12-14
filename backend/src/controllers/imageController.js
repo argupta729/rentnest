@@ -8,6 +8,8 @@ const { keyPattern, storage } = require('../services/imageStorage');
 const { cleanKey } = require('../services/imageCleanup');
 const { manifest, rowsForListing } = require('../services/propertyImages');
 const { requireSession } = require('../middleware/session');
+const { reserve } = require('../services/quotas');
+const { legacyImageCharge, maxManagedObjectBytes, reserveImageObject } = require('../services/imageBudget');
 
 class ImageError extends Error {
     constructor(status, message) {
@@ -77,10 +79,12 @@ exports.update = async (req, res, next) => {
         catch { throw new ImageError(400, 'Invalid gallery request.'); }
         const files = req.files || [];
         validateGallery(payload, files);
+        if (files.length) await reserve({ upload_bytes: files.reduce((sum, file) => sum + file.size, 0) });
         for (const file of files) {
             const bytes = await encode(file.buffer);
             const key = randomUUID() + '.webp';
-            await pool.execute('INSERT INTO property_image_cleanup (storage_key, delete_after) VALUES (?, NOW() + INTERVAL 1 HOUR)', [key]);
+            if (bytes.length > maxManagedObjectBytes) throw new ImageError(413, 'The optimized photo is too large.');
+            await reserveImageObject(key, bytes.length);
             staged.push(key);
             try { await storage.put(key, bytes); }
             catch { throw new ImageError(503, 'Photo storage is unavailable. Your gallery was kept.'); }
@@ -133,7 +137,8 @@ exports.read = async (req, res, next) => {
     const key = req.params.key;
     if (!storage || !keyPattern.test(key)) return res.sendStatus(404);
     const [[row]] = await pool.execute(`
-        SELECT p.published, p.owner_id FROM property_images i JOIN properties p ON p.id = i.property_id
+        SELECT p.published, p.owner_id, m.bytes FROM property_images i JOIN properties p ON p.id = i.property_id
+        LEFT JOIN managed_image_objects m ON m.storage_key = i.storage_key
         WHERE i.storage_key = ?
     `, [key]);
     if (!row) return res.sendStatus(404);
@@ -143,7 +148,8 @@ exports.read = async (req, res, next) => {
     }
     if (!row.published && (req.user.role !== 'owner' || req.user.id !== row.owner_id)) return res.sendStatus(404);
     try {
-        const bytes = await storage.read(key);
+        await reserve({ image_read: 1, image_read_bytes: row.bytes || legacyImageCharge });
+        const bytes = await storage.read(key, row.bytes || legacyImageCharge);
         if (!bytes) return res.sendStatus(404);
         res.set('Cache-Control', row.published ? 'public, max-age=0, must-revalidate' : 'private, no-store');
         return res.type('image/webp').send(bytes);

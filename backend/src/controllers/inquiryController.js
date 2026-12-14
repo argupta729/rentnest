@@ -1,4 +1,7 @@
 const pool = require('../config/db');
+const transaction = require('../services/transaction');
+const { lockUser, reserve, QuotaExceeded } = require('../services/quotas');
+const { tenantInquiries } = require('../config/abuseConfig');
 const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../utils/pagination');
 
 function message(value) {
@@ -18,10 +21,20 @@ exports.send = async (req, res) => {
     const text = message(req.body?.message);
     if (!text) return invalidMessage(res);
     try {
-        const [result] = await pool.execute(`
-            INSERT INTO inquiries (property_id, tenant_id, message)
-            SELECT p.id, ?, ? FROM properties p WHERE p.id = ? AND p.published = TRUE
-        `, [req.user.id, text, propertyId]);
+        const [result] = await transaction(async db => {
+            await lockUser(db, req.user.id);
+            const [[{ total, retry }]] = await db.execute(`SELECT COUNT(*) AS total,
+                TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), UTC_DATE() + INTERVAL 1 DAY) AS retry
+                FROM inquiries WHERE tenant_id = ? AND UNIX_TIMESTAMP(created_at) >=
+                    UNIX_TIMESTAMP(NOW()) - TIMESTAMPDIFF(SECOND, UTC_DATE(), UTC_TIMESTAMP())`, [req.user.id]);
+            if (total >= tenantInquiries) throw new QuotaExceeded(Math.max(1, retry));
+            const result = await db.execute(`
+                INSERT INTO inquiries (property_id, tenant_id, message)
+                SELECT p.id, ?, ? FROM properties p WHERE p.id = ? AND p.published = TRUE
+            `, [req.user.id, text, propertyId]);
+            if (result[0].affectedRows) await reserve({ inquiry: 1 }, db);
+            return result;
+        });
         if (!result.affectedRows) return missingListing(res);
         res.status(201).json({ id: result.insertId, message: 'Inquiry sent.' });
     } catch (error) {

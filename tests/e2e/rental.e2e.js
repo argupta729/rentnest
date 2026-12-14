@@ -467,3 +467,50 @@ test('browser console, network hygiene, storage privacy, and attribution render 
     expect(consoleIssues).toEqual([]);
     expect(failedResponses).toEqual([]);
 });
+
+test('registration challenge can expire and be completed again without loading a real provider', async ({ page }) => {
+    await page.route('**/api/public-config', route => route.fulfill({ json: {
+        registrationEnabled: true, contactEnabled: true, turnstileSiteKey: 'mock-site-key',
+    } }));
+    await page.route('https://challenges.cloudflare.com/**', route => route.fulfill({
+        contentType: 'application/javascript', body: `
+            window.turnstile = {
+                render(container, options) {
+                    for (const [label, callback] of [
+                        ['Complete verification', () => options.callback('mock-token')],
+                        ['Expire verification', () => options['expired-callback']()],
+                    ]) {
+                        const button = document.createElement('button');
+                        button.type = 'button'; button.textContent = label;
+                        button.addEventListener('click', callback);
+                        container.append(button);
+                    }
+                    this.container = container;
+                    return 'mock-widget';
+                },
+                remove() { this.container.replaceChildren(); },
+            };
+        `,
+    }));
+    let received;
+    await page.route('**/api/auth/register', route => {
+        received = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: { message: 'Account created.' } });
+    });
+    await page.goto('/register');
+    await page.getByLabel('Full name').fill('Synthetic visitor');
+    await page.getByLabel('Email').fill('challenge-test@rentnest.example');
+    await page.getByLabel('Password', { exact: true }).fill('synthetic-password-only');
+    const submit = page.getByRole('button', { name: 'Create account' });
+    await expect(submit).toBeDisabled();
+    await page.getByRole('button', { name: 'Complete verification' }).click();
+    await expect(submit).toBeEnabled();
+    await page.getByRole('button', { name: 'Expire verification' }).click();
+    await expect(page.getByRole('alert')).toContainText('Verification expired');
+    await expect(submit).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry verification' }).click();
+    await page.getByRole('button', { name: 'Complete verification' }).click();
+    await submit.click();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(received.challengeToken).toBe('mock-token');
+});

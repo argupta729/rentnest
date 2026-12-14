@@ -1,8 +1,11 @@
+const { createServer } = require('node:http');
 const app = require('./app');
 const pool = require('./config/db');
 const { host, port } = require('./config/env');
 
-const server = app.listen(port, host, () => {
+const server = createServer({ requestTimeout: 30000, headersTimeout: 10000, keepAliveTimeout: 5000,
+    connectionsCheckingInterval: 5000 }, app);
+server.listen(port, host, () => {
     console.log('RentNest API listening on port ' + port);
 });
 

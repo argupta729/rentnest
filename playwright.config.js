@@ -24,7 +24,12 @@ module.exports = defineConfig({
             command: 'npm run migrate && npm start',
             url: 'http://127.0.0.1:' + apiPort + '/api/ready',
             reuseExistingServer: false,
-            env: { DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: String(apiPort), APP_ORIGIN: baseURL },
+            env: {
+                DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: String(apiPort), APP_ORIGIN: baseURL,
+                // The browser suite sends all requests from a single loopback address.
+                API_LIMIT_PER_MINUTE: '600', REGISTRATION_LIMIT_PER_IP: '40', LOGIN_LIMIT_PER_IP: '40',
+                CONTACT_LIMIT_PER_IP: '20',
+            },
         },
         {
             command: 'npm run dev --workspace=frontend -- --port ' + webPort,

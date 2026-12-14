@@ -100,7 +100,9 @@ function Form({ initial }) {
             <option value="">Not specified</option>
             {furnishings.map(option => <option key={option}>{option}</option>)}
           </select></label>
-          <label className="full-field">Image URL (optional)<input name="image" inputMode="url" placeholder="https://…" maxLength="500" defaultValue={initial?.image || ''} /></label>
+          <label className="full-field">Image URL (optional)<input name="image" inputMode="url" placeholder="/homes/studio.jpg" maxLength="500" defaultValue={initial?.image || ''} />
+            <small>Public covers use gallery photos, bundled images{settings.data?.legacyOrigin ? ' or the approved image host' : ''}.</small>
+          </label>
           <label>Publication<select name="published" defaultValue={initial && !initial.published ? 'false' : 'true'}>
             <option value="true">Published</option><option value="false">Unpublished</option>
           </select></label>

@@ -1,13 +1,16 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { port } = require('../backend/src/config/env');
 
 const frontendDir = path.join(__dirname, '../frontend');
-const viteBin = require.resolve('vite/bin/vite.js', { paths: [frontendDir, path.join(__dirname, '..')] });
+const vitePackage = require.resolve('vite/package.json', { paths: [frontendDir] });
+const viteBin = path.join(path.dirname(vitePackage), 'bin/vite.js');
 
 const backend = spawn(process.execPath, ['--watch', 'backend/src/server.js'], { stdio: 'inherit' });
 const frontend = spawn(process.execPath, [viteBin], {
     cwd: frontendDir,
     stdio: 'inherit',
+    env: { ...process.env, RENTNEST_VITE_API_PORT: String(port) },
 });
 let stopping = false;
 

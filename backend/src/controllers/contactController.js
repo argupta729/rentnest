@@ -1,6 +1,8 @@
 const { createHash } = require('node:crypto');
 const validateContact = require('../validators/contactValidation');
-const { persistContactSubmission, sendImmediateForSubmission } = require('../services/contactOutbox');
+const { findContactSubmission, persistContactSubmission } = require('../services/contactOutbox');
+const { reserve } = require('../services/quotas');
+const { verifyChallenge } = require('../services/challenge');
 
 exports.submit = async (req, res) => {
     const key = req.get('Idempotency-Key');
@@ -15,30 +17,17 @@ exports.submit = async (req, res) => {
     }
     const requestKey = key.toLowerCase();
     const requestHash = createHash('sha256').update(JSON.stringify(validation.values)).digest('hex');
-    const persisted = await persistContactSubmission({
-        requestKey,
-        requestHash,
-        values: validation.values,
-    });
+    let persisted = await findContactSubmission(requestKey, requestHash);
+    if (!persisted) {
+        await reserve({ contact: 1 });
+        let verified;
+        try { verified = await verifyChallenge(req.body?.challengeToken, 'contact'); }
+        catch { return res.status(503).json({ message: 'Verification is temporarily unavailable. Please try again.' }); }
+        if (!verified) return res.status(400).json({ message: 'Complete the verification again and resubmit.' });
+        persisted = await persistContactSubmission({ requestKey, requestHash, values: validation.values });
+    }
     if (persisted.conflict) {
         return res.status(409).json({ message: 'Start a new request before sending a different message.' });
     }
-    if (!persisted.created) {
-        return res.json({
-            id: persisted.id,
-            received: true,
-            notificationStatus: persisted.notificationStatus,
-        });
-    }
-    let notificationStatus = 'pending';
-    try {
-        notificationStatus = await sendImmediateForSubmission(persisted.id);
-    } catch (error) {
-        console.error('Support email dispatch deferred:', error.code || error.name || 'UNKNOWN');
-    }
-    return res.status(201).json({
-        id: persisted.id,
-        received: true,
-        notificationStatus,
-    });
+    return res.status(persisted.created ? 201 : 200).json({ id: persisted.id, received: true });
 };
