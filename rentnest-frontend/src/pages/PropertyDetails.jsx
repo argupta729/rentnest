@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { PropertyImage } from '../components/PropertyCard'
+import PropertyGallery from '../components/PropertyGallery'
 import { Failure, Loading } from '../components/Feedback'
 import { formatRent } from '../format'
 import { useResource } from '../useResource'
@@ -100,7 +100,7 @@ export default function PropertyDetails() {
     </div>
     <div className="detail-grid">
       <div>
-        <div className="detail-media"><PropertyImage property={property} eager /></div>
+        <PropertyGallery key={property.id} property={property} />
         <div className="detail-description"><h2>About this home</h2><p>{property.description}</p></div>
         {property.amenities.length > 0 && <section className="detail-description">
           <h2>Amenities</h2>

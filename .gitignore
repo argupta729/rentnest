@@ -6,5 +6,11 @@ dist/
 playwright-report/
 test-results/
 .rentnest-runtime/
+mysql-data/
+*.sql.gz
+*.sqlite*
+*.dump
+/backup*.sql
+/dump*.sql
 *.log
 .DS_Store

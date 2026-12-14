@@ -287,3 +287,139 @@ for (const [device, options] of Object.entries({
         }
     });
 }
+
+async function enhancementShot(page, info, name) {
+    if (process.env.RENTNEST_CAPTURE !== '1') return;
+    await page.locator('img').evaluateAll(images => Promise.allSettled(images.map(image => {
+        image.loading = 'eager';
+        return image.decode();
+    })));
+    await page.screenshot({ path: info.outputPath('enhancement-' + name + '.jpg'), fullPage: true, quality: 80 });
+}
+
+test('public navigation, About and keyboard-operable FAQs are accessible', async ({ page }, info) => {
+    await page.goto('/');
+    await enhancementShot(page, info, 'home-footer');
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    const menu = navigation.getByRole('button', { name: 'Menu' });
+    if (await menu.isVisible()) await menu.click();
+    await navigation.getByRole('link', { name: 'About Us' }).click();
+    await expect(page.getByRole('heading', { name: 'More room to find home.' })).toBeVisible();
+    await checkAccessibility(page);
+    await enhancementShot(page, info, 'about');
+    await page.getByRole('navigation', { name: 'Footer explore' }).getByRole('link', { name: 'FAQs' }).click();
+    await expect(page.getByRole('heading', { name: 'Frequently asked questions' })).toBeVisible();
+    const question = page.locator('summary').filter({ hasText: 'Does RentNest process rental payments?' });
+    await question.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Payments are outside the platform.')).toBeVisible();
+    await checkAccessibility(page);
+    await enhancementShot(page, info, 'faq');
+    await page.getByRole('navigation', { name: 'Footer property types' }).getByRole('link', { name: 'Apartments' }).click();
+    await expect(page).toHaveURL(/property_type=Apartment/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const route of ['/about', '/faq']) {
+        await page.goto(route);
+        await checkAccessibility(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+});
+
+test('mobile contact retries a failed request and confirms actual persistence', async ({ browser, baseURL }, info) => {
+    const context = await browser.newContext({ ...devices['Pixel 7'], baseURL });
+    const page = await context.newPage();
+    const email = 'browser-support.' + run + '@rentnest.example';
+    try {
+        await page.goto('/');
+        const menu = page.getByRole('button', { name: 'Menu' });
+        await menu.click();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeFocused();
+        await expect(menu).toHaveAttribute('aria-expanded', 'false');
+        await menu.click();
+        await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Contact Us' }).click();
+        await expect(page.getByRole('heading', { name: 'Contact Us' })).toBeVisible();
+        await checkAccessibility(page);
+        const block = route => route.fulfill({ status: 503, json: { message: 'Try again shortly.' } });
+        await page.route('**/api/contact', block, { times: 1 });
+        await page.getByLabel('Full name').fill('Demo Visitor');
+        await page.getByLabel('Email address').fill(email);
+        await page.getByLabel('Subject').fill('Question about listings');
+        await page.getByLabel('Message category').selectOption('listing');
+        await page.getByLabel('Message', { exact: true }).fill('How do I update a listing after publishing it?');
+        await page.getByRole('button', { name: 'Send message' }).click();
+        await expect(page.getByRole('alert')).toContainText('Try again shortly.');
+        await page.getByRole('button', { name: 'Send message' }).click();
+        await expect(page.getByRole('status')).toContainText('Your message has been saved.');
+        await checkAccessibility(page);
+        const pool = require('../config/db');
+        const [[stored]] = await pool.execute('SELECT status FROM contact_submissions WHERE email = ?', [email]);
+        expect(stored.status).toBe('open');
+        await page.getByRole('button', { name: 'Send another message' }).click();
+        await expect(page.getByLabel('Full name')).toBeEmpty();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    } finally {
+        const pool = require('../config/db');
+        await pool.execute('DELETE FROM contact_submissions WHERE email = ?', [email]);
+        await context.close();
+    }
+    const desktopContext = await browser.newContext({ baseURL });
+    try {
+        const desktop = await desktopContext.newPage();
+        await desktop.goto('/contact');
+        await checkAccessibility(desktop);
+        await enhancementShot(desktop, info, 'contact');
+    } finally {
+        await desktopContext.close();
+    }
+});
+
+test('owner gallery editing and keyboard-operable listing gallery work end to end', async ({ page }, info) => {
+    const address = 'gallery-owner.' + run + '@rentnest.example';
+    createdAccounts.add(address);
+    await signUp(page, address, 'owner');
+    const propertyTitle = 'The Sunroom Flat';
+    await page.getByRole('link', { name: 'New listing' }).click();
+    await page.getByLabel('Listing title').fill(propertyTitle);
+    await page.getByLabel('City', { exact: true }).fill('Bengaluru');
+    await page.getByLabel('Neighbourhood').fill('Indiranagar');
+    await page.getByLabel('Description').fill('A furnished home for a synthetic gallery walkthrough.');
+    await page.getByLabel('Monthly rent').fill('29000');
+    await page.getByLabel('Bedrooms').fill('2');
+    await page.getByLabel('Area').fill('920');
+    await page.getByLabel('Add photos').setInputFiles([
+        'rentnest-frontend/public/homes/courtyard.jpg', 'rentnest-frontend/public/homes/studio.jpg',
+    ]);
+    await page.getByLabel('Photo 1 description (cover)', { exact: true }).fill('Courtyard house sitting room');
+    await page.getByLabel('Photo 2 description', { exact: true }).fill('Bright studio interior');
+    await page.getByRole('button', { name: 'Make photo 2 the cover' }).click();
+    await expect(page.getByLabel('Photo 1 description (cover)', { exact: true })).toHaveValue('Bright studio interior');
+    await checkAccessibility(page);
+    await enhancementShot(page, info, 'owner-photos');
+    await page.getByRole('button', { name: 'Create listing' }).click();
+    await expect(page.getByRole('heading', { name: propertyTitle })).toBeVisible();
+    await page.goto('/properties?q=' + encodeURIComponent(propertyTitle));
+    await page.getByRole('link', { name: propertyTitle, exact: true }).click();
+    const gallery = page.getByRole('region', { name: 'Property photos' });
+    await expect(gallery.getByRole('img', { name: 'Bright studio interior' })).toBeVisible();
+    await expect(gallery.getByRole('status')).toHaveText('Photo 1 of 2');
+    await enhancementShot(page, info, 'gallery');
+    const zoom = gallery.getByRole('button', { name: 'View larger photo' });
+    await zoom.click();
+    const lightbox = page.getByRole('dialog', { name: 'Expanded property photo' });
+    await expect(lightbox).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(lightbox.getByRole('status')).toHaveText('Photo 2 of 2');
+    await page.keyboard.press('Escape');
+    await expect(zoom).toBeFocused();
+    await checkAccessibility(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(gallery.getByRole('button', { name: 'View photo 1' })).toBeVisible();
+    await checkAccessibility(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.goto('/dashboard');
+    await page.getByRole('link', { name: 'Edit ' + propertyTitle }).click();
+    await page.getByRole('button', { name: 'Remove photo 2' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('heading', { name: propertyTitle })).toBeVisible();
+});

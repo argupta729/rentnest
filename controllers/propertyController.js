@@ -1,3 +1,6 @@
+const { rowsForListing, manifest } = require('../lib/propertyImages');
+const { maxImages, maxBytes } = require('../config/imageConfig');
+const { enabled: imagesEnabled } = require('../lib/imageStorage');
 const pool = require('../config/db');
 const transaction = require('../lib/transaction');
 const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../lib/pagination');
@@ -10,7 +13,7 @@ const sortOrders = {
     price_asc: 'p.rent ASC, p.id DESC',
     price_desc: 'p.rent DESC, p.id DESC',
 };
-const columns = 'p.id, p.title, p.description, p.rent, p.city, p.location, p.property_type, p.bedrooms, p.area_sqft, p.image, p.created_at, pf.furnishing, pf.amenities';
+const columns = 'p.id, p.title, p.description, p.rent, p.city, p.location, p.property_type, p.bedrooms, p.area_sqft, p.image AS legacy_image, COALESCE((SELECT CONCAT(\'/api/property-images/\', cover.storage_key) FROM property_images cover WHERE cover.property_id = p.id AND cover.display_order = 0), p.image) AS image, p.created_at, pf.furnishing, pf.amenities';
 const joinFeatures = 'LEFT JOIN property_features pf ON pf.property_id = p.id';
 
 function text(value, max) {
@@ -68,7 +71,8 @@ async function writeFeatures(connection, propertyId, input) {
 }
 
 function formatProperty(property) {
-    return { ...property, amenities: typeof property.amenities === 'string' ? JSON.parse(property.amenities) : property.amenities ?? [] };
+    const { legacy_image: _legacy, ...publicFields } = property;
+    return { ...publicFields, amenities: typeof property.amenities === 'string' ? JSON.parse(property.amenities) : property.amenities ?? [] };
 }
 
 function catalogueFilter(query) {
@@ -129,7 +133,8 @@ exports.details = async (req, res) => {
         [propertyId]
     );
     if (!property) return missing(res);
-    res.json({ property: formatProperty(property) });
+    const gallery = manifest(await rowsForListing(propertyId));
+    res.json({ property: { ...formatProperty(property), images: gallery.images } });
 };
 
 exports.mine = async (req, res) => {
@@ -161,7 +166,8 @@ exports.myDetails = async (req, res) => {
         [propertyId, req.user.id]
     );
     if (!property) return missing(res);
-    res.json({ property: formatProperty(property) });
+    const gallery = manifest(await rowsForListing(propertyId));
+    res.json({ property: { ...formatProperty(property), image: property.legacy_image, ...gallery } });
 };
 
 exports.addProperty = async (req, res) => {
@@ -176,7 +182,7 @@ exports.addProperty = async (req, res) => {
         await writeFeatures(connection, result.insertId, input);
         return result.insertId;
     });
-    res.status(201).json({ id: propertyId });
+    res.status(201).json({ id: propertyId, ...manifest([]) });
 };
 
 exports.update = async (req, res) => {
@@ -253,3 +259,5 @@ exports.unsave = async (req, res) => {
     await pool.execute('DELETE FROM saved_properties WHERE user_id = ? AND property_id = ?', [req.user.id, propertyId]);
     res.sendStatus(204);
 };
+
+exports.imageSettings = (_req, res) => res.json({ enabled: imagesEnabled, maxImages, maxBytes });

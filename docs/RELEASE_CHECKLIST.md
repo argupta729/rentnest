@@ -1,6 +1,6 @@
 # RentNest release checklist
 
-The verified baseline remains `f21fe81` on `rentnest/placement-mvp`. The additional product work is on `rentnest/product-refinement`.
+The verified baseline remains `f21fe81` on `rentnest/placement-mvp`. The product refinement is preserved by master merge commit `bf7283e`. The current enhancement is on `rentnest/final-enhancements`.
 
 ## Verified locally
 
@@ -24,13 +24,22 @@ The browser run used a clean snapshot inside the workspace and separate API and 
 - [x] Passed five Chrome tests and checked 20 page states on each of desktop and mobile. The real workflow exercised listing attributes, advanced filters, saves, an inquiry, an owner reply and tenant history. Axe checks included the inquiry and reply forms.
 - [x] Verified lint, build, both zero-finding dependency audits, and a redacted scan of the release tree.
 
+## Enhancement verification
+
+- [x] Backed up both workspace-local schemas before the upgrade. Ran all nine migrations and synthetic seeding on isolated native MySQL 8.4 on port 3310. Verified an isolated restore, repeatable migrations and preservation of existing users, properties, saves, sessions, features and inquiries. Applied the additive migrations to the workspace-local schemas on port 3307.
+- [x] Passed 23 API tests covering baseline workflows, contact validation and persisted idempotent retries, message privacy, raster validation and bounds, gallery ordering, visibility and authorization, and cleanup after a storage failure. Verified support CLI review and resolution using a separate operator and denied the application database account.
+- [x] Passed eight Chrome tests covering desktop and mobile navigation, About, FAQ, contact success and retry, owner photo editing and tenant gallery interaction. Ran axe accessibility checks and exercised keyboard navigation. Captured six new screenshots with synthetic data.
+- [x] Passed fresh lockfile installs, lint, production build, dependency audits, a redacted secret scan, and local GitHub Actions validation.
+- [x] Verified production-mode HTTPS, new SPA deep links, readiness and contact persistence against isolated MySQL. Verified signed S3-compatible operations against a mock HTTPS transport.
+
 ## Release gates
 
 - [x] Verify the approved MVP against fresh Docker data, including the browser flow and permission boundaries.
 - [x] Review the active tree for committed credentials and vendored packages. Keep the local and QA environment files outside Git.
 - [ ] Confirm any hosted deployment that ever used the historical values has rotated them. RentNest commit `d7cef4a` contains the previous signing key. The team reference contains a signing fallback, populated configuration examples and SQL dump password hashes. The local key differs from those historical values. A generic history scan raised no findings, but targeted inspection confirmed these exposures. Hosted usage remains unverified.
-- [ ] Obtain approval to push the reviewed branch to `argupta729/rentnest`. Verify the GitHub-hosted Linux workflow after publication.
+- [ ] Obtain approval to push `rentnest/final-enhancements` to `argupta729/rentnest` and verify its hosted Linux workflow after publication.
 - [ ] Obtain deployment approval. Provision production secrets and private, TLS-enabled MySQL with separate migration and runtime accounts. Have a backup and rollback build ready.
 - [ ] On staging, verify HTTPS, secure cookie behavior, direct SPA links, readiness, the owner-to-tenant flow and rollback procedures. Check Safari or a physical mobile device before broad release if those are target environments.
+- [ ] To enable production uploads, provision a private S3-compatible bucket, verify upload, read and cleanup against the live bucket, and schedule `npm run images:clean`. Provision a separate support operator when the support queue is staffed.
 
 Inquiries support one tenant message and one owner reply per property. Chromium results cover a desktop viewport and mobile emulation.

@@ -14,20 +14,25 @@
     "dev": "node scripts/dev.js",
     "setup": "npm run env && npm run db:up && npm run migrate && npm run seed",
     "build": "npm run build --prefix rentnest-frontend",
-    "lint": "npm run lint --prefix rentnest-frontend && node scripts/check-syntax.js"
+    "lint": "npm run lint --prefix rentnest-frontend && node scripts/check-syntax.js",
+    "support": "node scripts/support.js",
+    "images:clean": "node scripts/clean-images.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "aws4fetch": "^1.0.20",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.26.6"
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.6",
+    "sharp": "^0.35.6"
   },
   "private": true,
   "engines": {
