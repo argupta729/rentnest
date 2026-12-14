@@ -49,7 +49,7 @@ RentNest/
 │       ├── utils/           # Pagination and positive-ID helpers
 │       └── validators/      # Contact submission validation
 ├── database/
-│   ├── migrations/          # Versioned SQL migrations (001 through 010)
+│   ├── migrations/          # Versioned SQL migrations (001 through 012)
 │   ├── seeds/               # Synthetic demo accounts and sample listings
 │   └── init-test.sql        # Docker Compose test schema bootstrap
 ├── tests/
@@ -143,9 +143,9 @@ Contact Us submissions are distinct from tenant-to-owner rental inquiries (`/api
 1. `POST /api/contact` validates the configured `Origin`, IP rate limit, UUIDv4 `Idempotency-Key`, honeypot field, and single-line/body constraints (blocking CR/LF and ASCII control characters).
 2. Within a single database transaction, the backend inserts the submission into `contact_submissions` and a matching `'pending'` row into `contact_email_outbox` (`submission_id` unique foreign key).
 3. Duplicate retries with the same `Idempotency-Key` and payload hash return `200` with the existing submission reference without creating duplicate outbox records or duplicate emails.
-4. When `MAIL_ENABLED=true`, the backend attempts immediate delivery by claiming the outbox row with `FOR UPDATE OF o SKIP LOCKED` and a unique `lock_token`.
-5. On SMTP acceptance, the outbox record transitions to `'sent'` with `sent_at` and sanitized `provider_message_id`. On failure, `attempt_count` increments, a sanitized `last_error_code` is recorded, and `next_attempt_at` uses exponential backoff (`30s`, `60s`, `120s`, ..., capped at `3600s`) up to `max_attempts` (5), after which it transitions to `'failed'` for operator inspection and retry.
-6. SMTP delivery uses at-least-once semantics; timeouts after payload transmission are classified as `SMTP_DELIVERY_AMBIGUOUS`. SMTP errors and recipient addresses are never exposed in API responses.
+4. The scheduled worker claims due rows with `FOR UPDATE OF o SKIP LOCKED` and a unique `lock_token`. Public requests never call an email provider.
+5. Before every provider request, the worker reserves an application-wide attempt and records the start. Accepted deliveries transition to `'sent'`. Definite transient failures use exponential backoff and stop by the fifth attempt. Unknown outcomes enter a terminal state for operator reconciliation.
+6. Provider errors and recipient addresses stay on the server. An interrupted worker recovers unstarted claims, and previously started ambiguous deliveries require operator review.
 
 ## Security and privacy controls
 
@@ -154,3 +154,8 @@ Contact Us submissions are distinct from tenant-to-owner rental inquiries (`/api
 - **Authorization & CSRF**: State-changing requests verify `Origin` against `APP_ORIGIN` and validate `X-CSRF-Token` via `crypto.timingSafeEqual`. Role (`owner` / `tenant`) and listing ownership are enforced server-side on every protected read and write.
 - **Response & bundle hygiene**: Allowlisted serializers strip internal columns. Production Vite builds disable source maps (`sourcemap: false`). Express blocks dotfile segments (`/.env`, `/.git`), enforces Helmet CSP (`frame-ancestors 'none'`, `object-src 'none'`, `style-src 'self'`), attaches `X-Request-Id` correlation headers, and returns sanitized errors without stack traces.
 - **Image upload pipeline**: Requires session, owner role, CSRF, and listing ownership before multipart parsing. Files are verified by byte signature and dimensions, stripped of metadata, and re-encoded as WebP under private storage keys.
+
+
+## Resource and failure boundaries
+
+The API layers per-process IP throttles with database-backed, application-wide UTC budgets. `resource_quotas` stores one row per resource. The worker reserves an email attempt and sets its delivery-start marker in the same transaction before invoking a provider. An ambiguous SMTP DATA result or HTTPS response stops retries and requires operator reconciliation. `managed_image_objects` accounts for encoded bytes before upload, including staging. Confirmation of deletion releases capacity. Read budgets charge the known size or a conservative legacy bound before object retrieval. MySQL or quota failure stops costly external operations. See [operations](OPERATIONS.md) for exact limits and switches.

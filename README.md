@@ -52,7 +52,7 @@ RentNest/
 ├── frontend/               # React + Vite SPA (components, pages, hooks, services, styles)
 ├── backend/                # Express API (config, controllers, middleware, routes, services)
 ├── database/
-│   ├── migrations/         # Versioned SQL migrations (001 through 010)
+│   ├── migrations/         # Versioned SQL migrations (001 through 012)
 │   ├── seeds/              # Synthetic demo accounts and sample listings
 │   └── init-test.sql       # Docker Compose test schema bootstrap
 ├── tests/
@@ -155,7 +155,7 @@ Copy or generate `.env` from [.env.example](.env.example). Core settings include
 - **Contact Us email delivery**: `MAIL_ENABLED`, `CONTACT_RECIPIENT_EMAIL`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`
 - **Property image storage**: `IMAGE_STORAGE_DRIVER`, `IMAGE_STORAGE_DIR`, `IMAGE_MAX_COUNT`, `IMAGE_MAX_MIB`, `IMAGE_MAX_DIMENSION`, `IMAGE_S3_*`
 
-When `MAIL_ENABLED=false`, Contact Us submissions are stored in MySQL and queued in `contact_email_outbox` without requiring live SMTP credentials. When `MAIL_ENABLED=true`, valid `CONTACT_RECIPIENT_EMAIL`, `MAIL_FROM`, and `SMTP_HOST` values are required. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for support CLI usage and mail worker scheduling.
+Contact Us works with mail disabled. When enabled, the scheduled worker delivers notifications using SMTP or Brevo HTTPS within a shared daily attempt budget. Public registration and contact forms require Turnstile in production. See [operations](docs/OPERATIONS.md) for setup, quotas and emergency controls.
 
 ## Running checks and tests
 
@@ -185,7 +185,9 @@ npm run support -- resolve 123        # Mark an open submission as resolved
 
 ## Deployment prerequisites
 
-Production deployment requires HTTPS (`APP_ORIGIN`), a `JWT_SECRET` of at least 32 bytes, private MySQL 8.4 with `DB_TLS=true`, a private S3-compatible bucket if image uploads are enabled, and configured SMTP credentials for live Contact Us delivery. Never reuse historical credentials from initial commit `d7cef4a` or early team configuration examples in any deployed environment. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full production guide.
+See the [release checklist](docs/RELEASE_CHECKLIST.md) for local verification and open deployment gates.
+
+Production deployment requires HTTPS (`APP_ORIGIN`), a `JWT_SECRET` of at least 32 bytes, private MySQL 8.4 with `DB_TLS=true`, a private S3-compatible bucket if image uploads are enabled, and optional SMTP or HTTPS email configuration. Never reuse historical credentials from initial commit `d7cef4a` or early team configuration examples in any deployed environment. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full production guide.
 
 ## Maintainer and contributions
 
@@ -193,7 +195,7 @@ Production deployment requires HTTPS (`APP_ORIGIN`), a `JWT_SECRET` of at least 
 - GitHub: [github.com/argupta729](https://github.com/argupta729)
 - Responsibilities: Full-stack development, application architecture, MySQL database integration, inquiry and gallery workflows, Contact Us email delivery, security hardening, automated testing, repository restructuring, and release engineering.
 
-RentNest originated as a collaborative project before Aryan Gupta's independent full-stack redevelopment and integration. Original team contributions are preserved in the referenced history:
+RentNest originated as a collaborative project before Aryan Gupta's independent full-stack redevelopment and integration. The project owner confirmed permission to adapt and publish the original team code and assets on December 11, 2026. Original team contributions are preserved in the referenced history:
 - **Divyanshi Tailor** — original team contributor, including navigation, landing page, and listing interface contributions.
 - **Garima** — original team contributor, including property workflows, catalogue, dashboard, API, and database contributions.
 - Original reference commits: [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af).
