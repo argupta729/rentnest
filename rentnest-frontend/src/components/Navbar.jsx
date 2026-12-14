@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useSession } from '../session'
 
@@ -8,6 +8,7 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [error, setError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
+  const menuToggle = useRef(null)
   const closeMenu = () => setMenuOpen(false)
 
   async function handleLogout() {
@@ -26,12 +27,17 @@ export default function Navbar() {
 
   return (
     <header className="site-header">
-      <nav className="shell nav-inner" aria-label="Main navigation">
+      <nav className="shell nav-inner" aria-label="Main navigation" onKeyDown={event => {
+        if (event.key === 'Escape' && menuOpen) {
+          closeMenu()
+          menuToggle.current?.focus()
+        }
+      }}>
         <Link to="/" className="wordmark" onClick={closeMenu}>
           <span className="brand-mark" aria-hidden="true">⌂</span>
           RentNest
         </Link>
-        <button type="button" className="nav-toggle button button-outline"
+        <button ref={menuToggle} type="button" className="nav-toggle button button-outline"
           aria-expanded={menuOpen} aria-controls="navbarNav" onClick={() => setMenuOpen(!menuOpen)}>
           {menuOpen ? 'Close' : 'Menu'}
         </button>
@@ -39,6 +45,8 @@ export default function Navbar() {
           <div className="nav-center">
             <NavLink to="/" end onClick={closeMenu}>Home</NavLink>
             <NavLink to="/properties" onClick={closeMenu}>Find a home</NavLink>
+            <NavLink to="/about" onClick={closeMenu}>About Us</NavLink>
+            <NavLink to="/contact" onClick={closeMenu}>Contact Us</NavLink>
           </div>
           <div className="nav-actions">
             {!pending && (user ? <>

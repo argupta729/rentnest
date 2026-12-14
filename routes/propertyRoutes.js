@@ -19,6 +19,7 @@ const privateRead = [requireSession, (_req, res, next) => {
 
 router.get('/', properties.getAllProperties);
 router.get('/mine', privateRead, owner, properties.mine);
+router.get('/image-settings', privateRead, owner, properties.imageSettings);
 router.get('/mine/:id', privateRead, owner, properties.myDetails);
 router.get('/saved', privateRead, tenant, properties.saved);
 router.get('/saved-status', privateRead, tenant, properties.savedStatus);

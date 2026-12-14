@@ -1,5 +1,9 @@
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useEffect, useRef } from 'react'
+import Footer from './components/Footer'
+import About from './pages/About'
+import Faq from './pages/Faq'
+import Contact from './pages/Contact'
 import Navbar from './components/Navbar'
 import SessionProvider from './components/SessionProvider'
 import { Failure, Loading } from './components/Feedback'
@@ -24,14 +28,15 @@ function Protected({ children, ownerOnly = false }) {
 }
 
 function Site() {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const previousPath = useRef(pathname)
   useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
     if (previousPath.current === pathname) return
     previousPath.current = pathname
-    window.scrollTo(0, 0)
+    if (!hash) window.scrollTo(0, 0)
     document.getElementById('main-content')?.focus({ preventScroll: true })
-  }, [pathname])
+  }, [pathname, hash])
 
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
@@ -39,6 +44,9 @@ function Site() {
     <main id="main-content" tabIndex="-1">
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/faq" element={<Faq />} />
+        <Route path="/contact" element={<Contact />} />
         <Route path="/properties" element={<Properties />} />
         <Route path="/properties/:id" element={<PropertyDetails />} />
         <Route path="/login" element={<Account key="login" />} />
@@ -51,10 +59,7 @@ function Site() {
           <Link className="button button-primary" to="/properties">Browse homes</Link></section>} />
       </Routes>
     </main>
-    <footer className="site-footer"><div className="shell">
-      <Link to="/" className="wordmark"><span className="brand-mark" aria-hidden="true">⌂</span>RentNest</Link>
-      <Link to="/properties">Find a home</Link>
-    </div></footer>
+    <Footer />
   </>
 }
 

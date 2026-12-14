@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { mkdtempSync, rmSync, readdirSync } = require('node:fs');
+const path = require('node:path');
+const sharp = require('sharp');
 const { once } = require('node:events');
 const { after, before, test } = require('node:test');
 require('dotenv').config({ quiet: true });
@@ -8,6 +11,13 @@ process.env.NODE_ENV = 'test';
 process.env.DB_NAME = process.env.DB_TEST_NAME || 'rentnest_test';
 if (process.env.DB_NAME !== 'rentnest_test') throw new Error('API tests require the RentNest test database');
 
+const fs = require('node:fs');
+const imageRoot = path.join(process.cwd(), '.rentnest-runtime');
+fs.mkdirSync(imageRoot,{recursive:true});
+process.env.IMAGE_STORAGE_DRIVER = 'local';
+process.env.IMAGE_STORAGE_DIR = mkdtempSync(path.join(imageRoot, 'api-images-'));
+const { storage } = require('../lib/imageStorage');
+const { maxBytes } = require('../config/imageConfig');
 const app = require('../app');
 const pool = require('../config/db');
 const migrate = require('../scripts/migrate');
@@ -31,14 +41,15 @@ const listing = {
     property_type: 'Apartment', bedrooms: 2, area_sqft: 980,
 };
 
-async function request(path, { method = 'GET', body, session, source = origin, csrf = session?.csrf } = {}) {
-    const headers = {};
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+async function request(path, { method = 'GET', body, session, source = origin, csrf = session?.csrf, headers: extra = {} } = {}) {
+    const multipart = body instanceof FormData;
+    const headers = { ...extra };
+    if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
     if (method !== 'GET' && source !== null) headers.Origin = source;
     if (csrf) headers['X-CSRF-Token'] = csrf;
     if (session?.cookie) headers.Cookie = session.cookie;
     const response = await fetch(url + path, {
-        method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+        method, headers, body: body === undefined || multipart ? body : JSON.stringify(body),
     });
     const data = response.headers.get('content-type')?.includes('json') ? await response.json() : null;
     return { status: response.status, data, cookie: response.headers.get('set-cookie'), headers: response.headers };
@@ -71,7 +82,9 @@ after(async () => {
             await pool.query('DELETE FROM users WHERE email IN (?)', [createdAccounts]);
         }
     } finally {
+        await pool.execute('DELETE FROM contact_submissions WHERE email = ?', [email('support')]);
         await pool.end();
+        rmSync(process.env.IMAGE_STORAGE_DIR, { recursive: true, force: true });
     }
 });
 
@@ -295,6 +308,154 @@ test('private listing, saved home and inquiry pages are bounded and scoped', asy
     assert.equal((await request('/inquiries', { session: owner })).data.data.length, 12);
     assert.equal((await request('/inquiries?page=2', { session: tenant })).data.data.length, 2);
     assert.equal((await request('/inquiries?page=0', { session: tenant })).status, 400);
+});
+
+const support = {
+    name: 'Synthetic Support Sender', email: email('support'), subject: 'Listing question',
+    category: 'listing', message: 'I have a question about the published listing.',
+};
+const contact = (body, key = randomUUID(), options = {}) =>
+    request('/contact', { method: 'POST', body, headers: { 'Idempotency-Key': key }, ...options });
+
+test('contact persists once, retries the same request and rejects idempotency collisions', async () => {
+    const key = randomUUID();
+    const saved = await contact(support, key);
+    assert.equal(saved.status, 201);
+    const duplicate = await contact(support, key);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.data.id, saved.data.id);
+    assert.equal((await contact({ ...support, subject: 'Another subject' }, key)).status, 409);
+    const [rows] = await pool.execute('SELECT sender_name, status, message FROM contact_submissions WHERE email = ?', [support.email]);
+    assert.deepEqual(rows, [{ sender_name: support.name, status: 'open', message: support.message }]);
+});
+
+test('contact rejects invalid fields, oversized input, spam and cross-origin requests', async () => {
+    const bad = await contact({ ...support, email: 'bad', name: '' });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.data.errors.email && bad.data.errors.name);
+    assert.equal((await contact({ ...support, message: 'a'.repeat(20000) })).status, 413);
+    assert.equal((await contact({ ...support, website: 'filled' })).status, 400);
+    assert.equal((await contact(support, randomUUID(), { source: null })).status, 403);
+});
+
+test('no public, tenant or owner contact-message reading route exists', async () => {
+    for (const session of [undefined, tenant, owner]) {
+        assert.equal((await request('/contact', { session })).status, 404);
+        assert.equal((await request('/contact/1', { session })).status, 404);
+    }
+});
+
+test('contact is rate limited without creating invalid submissions', async () => {
+    let response;
+    for (let i = 0; i < 10; i++) {
+        response = await contact({ message: '' });
+        if (response.status === 429) break;
+        assert.equal(response.status, 400);
+    }
+    assert.equal(response.status, 429);
+    assert.ok(response.headers.has('retry-after'));
+});
+
+let imageListing;
+let gallery;
+let uploaded;
+let jpeg;
+let png;
+function galleryBody(images, files = [], version = gallery.imageRevision) {
+    const body = new FormData();
+    body.append('manifest', JSON.stringify({ revision: version, images }));
+    files.forEach((buf, index) => body.append('photos', new Blob([buf]), `synthetic-${index}.jpg`));
+    return body;
+}
+const imagePath = () => '/properties/mine/' + imageListing + '/images';
+const writeGallery = (body, session = owner) => request(imagePath(), { method: 'PUT', body, session });
+
+test('image upload rejects anonymous, tenant and cross-owner requests', async () => {
+    const created = await request('/properties', { method: 'POST', session: owner, body: { ...listing, image: '/homes/studio.jpg' } });
+    assert.equal(created.status, 201);
+    imageListing = created.data.id;
+    gallery = created.data;
+    jpeg = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'green' } }).withMetadata().jpeg().toBuffer();
+    png = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'blue' } }).png().toBuffer();
+    assert.equal((await request(imagePath(), { method: 'PUT', body: galleryBody([]) })).status, 401);
+    assert.equal((await writeGallery(galleryBody([]), tenant)).status, 403);
+    assert.equal((await writeGallery(galleryBody([]), other)).status, 404);
+    assert.equal((await request(imagePath(), { method: 'PUT', body: galleryBody([]), session: owner, csrf: '' })).status, 403);
+});
+
+test('legacy cover remains available and multi-image upload serves sanitized WebP', async () => {
+    const old = await request('/properties/' + imageListing);
+    assert.equal(old.data.property.image, '/homes/studio.jpg');
+    assert.deepEqual(old.data.property.images, []);
+    const result = await writeGallery(galleryBody([{ file: 0, alt: 'Dining room' }, { file: 1, alt: 'Garden' }], [jpeg, png]));
+    assert.equal(result.status, 200);
+    uploaded = result.data;
+    gallery = result.data;
+    const visible = await request('/properties/' + imageListing);
+    assert.equal(visible.data.property.image, gallery.images[0].url);
+    assert.equal(visible.data.property.images.length, 2);
+    const bytesResponse = await fetch(url + gallery.images[0].url.slice(4));
+    assert.equal(bytesResponse.headers.get('content-type'), 'image/webp');
+    const info = await sharp(Buffer.from(await bytesResponse.arrayBuffer())).metadata();
+    assert.equal(info.format, 'webp');
+    assert.equal(info.exif, undefined);
+});
+
+test('image moderation rejects fake types, oversized photos and too many files', async () => {
+    assert.equal((await writeGallery(galleryBody([{ file: 0, alt: '' }], [Buffer.from('<svg />')]))).status, 415);
+    assert.equal((await writeGallery(galleryBody([{ file: 0, alt: '' }], [Buffer.alloc(maxBytes + 1)]))).status, 413);
+    const tooMany = Array.from({ length: 9 }, (_, file) => ({ file, alt: '' }));
+    assert.equal((await writeGallery(galleryBody(tooMany, Array(9).fill(jpeg)))).status, 400);
+    const tooWide = await sharp({ create: { width: 5001, height: 1, channels: 3, background: 'white' } }).png().toBuffer();
+    assert.equal((await writeGallery(galleryBody([{ file: 0, alt: '' }], [tooWide]))).status, 400);
+});
+
+test('owners can change the cover, remove photos and preserve galleries during ordinary edits', async () => {
+    const [first, second] = gallery.images;
+    const ordered = await writeGallery(galleryBody([{ id: second.id, alt: 'Front garden' }, { id: first.id, alt: first.alt }]));
+    assert.equal(ordered.status, 200);
+    const stale = await writeGallery(galleryBody([], [], gallery.imageRevision));
+    assert.equal(stale.status, 409);
+    gallery = ordered.data;
+    assert.equal((await request('/properties/' + imageListing)).data.property.image, second.url);
+    const updated = await request('/properties/' + imageListing, { method: 'PUT', session: owner,
+        body: { ...listing, title: 'Property description updated', image: '/homes/studio.jpg' } });
+    assert.equal(updated.status, 204);
+    assert.deepEqual((await request('/properties/' + imageListing)).data.property.images, gallery.images);
+    const removed = await writeGallery(galleryBody([{ id: second.id, alt: 'Front garden' }]));
+    assert.equal(removed.status, 200);
+    gallery = removed.data;
+    assert.equal((await fetch(url + first.url.slice(4))).status, 404);
+});
+
+test('storage failure preserves the previous gallery and deletes newly staged photos', async () => {
+    const oldPut = storage.put;
+    let calls = 0;
+    const keys = readdirSync(process.env.IMAGE_STORAGE_DIR).sort();
+    storage.put = async (key, bytes) => {
+        if (++calls === 2) throw new Error('Synthetic storage outage');
+        await oldPut(key, bytes);
+    };
+    try {
+        assert.equal((await writeGallery(galleryBody([{ file: 0, alt: '' }, { file: 1, alt: '' }], [jpeg, png]))).status, 503);
+        assert.deepEqual((await request('/properties/' + imageListing)).data.property.images, gallery.images);
+        assert.deepEqual(readdirSync(process.env.IMAGE_STORAGE_DIR).sort(), keys);
+    } finally {
+        storage.put = oldPut;
+    }
+});
+
+test('unpublished photos require property ownership and removing the gallery restores the legacy cover', async () => {
+    const item = gallery.images[0];
+    assert.equal(item.id, uploaded.images[1].id);
+    const publication = '/properties/' + imageListing + '/publication';
+    assert.equal((await request(publication, { method: 'PATCH', session: owner, body: { published: false } })).status, 204);
+    assert.equal((await fetch(url + item.url.slice(4))).status, 401);
+    assert.equal((await fetch(url + item.url.slice(4), { headers: { Cookie: other.cookie } })).status, 404);
+    assert.equal((await fetch(url + item.url.slice(4), { headers: { Cookie: owner.cookie } })).status, 200);
+    assert.equal((await writeGallery(galleryBody([]))).status, 200);
+    assert.equal((await request(publication, { method: 'PATCH', session: owner, body: { published: true } })).status, 204);
+    assert.equal((await request('/properties/' + imageListing)).data.property.image, '/homes/studio.jpg');
 });
 
 test('logout revokes the cookie and expired server sessions are rejected', async () => {

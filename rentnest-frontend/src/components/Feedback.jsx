@@ -6,7 +6,7 @@ export function Failure({ message, retry }) {
   return (
     <div className="notice error" role="alert">
       <p>{message}</p>
-      {retry && <button className="button button-outline" onClick={retry}>Try again</button>}
+      {retry && <button type="button" className="button button-outline" onClick={retry}>Try again</button>}
     </div>
   )
 }

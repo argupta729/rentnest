@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import PhotoEditor from '../components/PhotoEditor'
 import { Failure, Loading } from '../components/Feedback'
 import { useSession } from '../session'
 import { useResource } from '../useResource'
@@ -10,9 +11,18 @@ function Form({ initial }) {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const locked = useRef(false)
+  const settings = useResource('/properties/image-settings')
+  const [id, setId] = useState(initial?.id)
+  const [revision, setRevision] = useState(initial?.imageRevision)
+  const [photos, setPhotos] = useState(() => (initial?.images || []).map(photo => ({ ...photo, key: 'stored-' + photo.id })))
+  const [photosChanged, setPhotosChanged] = useState(false)
+  const [publication, setPublication] = useState(Boolean(initial?.published))
 
   async function submit(event) {
     event.preventDefault()
+    if (locked.current) return
+    locked.current = true
     setBusy(true)
     setError('')
     const data = new FormData(event.currentTarget)
@@ -21,12 +31,46 @@ function Form({ initial }) {
     values.furnishing = values.furnishing || null
     for (const field of ['rent', 'bedrooms', 'area_sqft']) values[field] = Number(values[field])
     values.published = values.published === 'true'
+    let propertyId = id
+    let imageRevision = revision
+    let awaitingPhotos = photosChanged
+    const publish = values.published
     try {
-      await write(initial ? '/properties/' + initial.id : '/properties', initial ? 'PUT' : 'POST', values)
+      if (awaitingPhotos) values.published = publication
+      if (propertyId) {
+        await write('/properties/' + propertyId, 'PUT', values)
+      } else {
+        const created = await write('/properties', 'POST', values)
+        propertyId = created.id
+        imageRevision = created.imageRevision
+        setId(propertyId)
+        setRevision(imageRevision)
+      }
+      setPublication(values.published)
+      if (awaitingPhotos) {
+        const upload = new FormData()
+        let index = 0
+        const images = photos.map(photo => {
+          if (!photo.file) return { id: photo.id, alt: photo.alt }
+          upload.append('photos', photo.file)
+          return { file: index++, alt: photo.alt }
+        })
+        upload.set('manifest', JSON.stringify({ revision: imageRevision, images }))
+        const result = await write('/properties/mine/' + propertyId + '/images', 'PUT', upload)
+        setRevision(result.imageRevision)
+        setPhotos(result.images.map(photo => ({ ...photo, key: 'stored-' + photo.id })))
+        setPhotosChanged(false)
+        awaitingPhotos = false
+      }
+      if (publish !== values.published) {
+        await write('/properties/' + propertyId + '/publication', 'PATCH', { published: publish })
+      }
       navigate('/dashboard')
     } catch (failure) {
-      setError(failure.message)
+      const guidance = awaitingPhotos && propertyId && !initial ? ' The new listing is saved as a draft. Retry to finish publishing.' : ''
+      setError(failure.message + guidance)
     } finally {
+      locked.current = false
       setBusy(false)
     }
   }
@@ -71,6 +115,12 @@ function Form({ initial }) {
           </label>)}
         </div>
       </fieldset>
+      {settings.error && <Failure message="Photo settings could not be loaded." retry={settings.reload} />}
+      {!settings.data && !settings.error && <Loading>Loading photo settings…</Loading>}
+      <PhotoEditor photos={photos} settings={settings.data} busy={busy} onChange={items => {
+        setPhotos(items)
+        setPhotosChanged(true)
+      }} />
       <div className="form-actions">
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Create listing'}</button>
         <Link className="button button-outline" to="/dashboard">Cancel</Link>
