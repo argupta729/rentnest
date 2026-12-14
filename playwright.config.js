@@ -9,7 +9,7 @@ const webPort = Number(process.env.RENTNEST_E2E_WEB_PORT || 5174);
 const baseURL = 'http://127.0.0.1:' + webPort;
 
 module.exports = defineConfig({
-    testDir: 'test',
+    testDir: 'tests/e2e',
     testMatch: '**/*.e2e.js',
     workers: 1,
     timeout: 45000,
@@ -24,10 +24,15 @@ module.exports = defineConfig({
             command: 'npm run migrate && npm start',
             url: 'http://127.0.0.1:' + apiPort + '/api/ready',
             reuseExistingServer: false,
-            env: { DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: String(apiPort), APP_ORIGIN: baseURL },
+            env: {
+                DB_NAME: process.env.DB_NAME, NODE_ENV: 'test', PORT: String(apiPort), APP_ORIGIN: baseURL,
+                // The browser suite sends all requests from a single loopback address.
+                API_LIMIT_PER_MINUTE: '600', REGISTRATION_LIMIT_PER_IP: '40', LOGIN_LIMIT_PER_IP: '40',
+                CONTACT_LIMIT_PER_IP: '20',
+            },
         },
         {
-            command: 'npm run dev --prefix rentnest-frontend -- --port ' + webPort,
+            command: 'npm run dev --workspace=frontend -- --port ' + webPort,
             url: baseURL,
             reuseExistingServer: false,
             env: { RENTNEST_VITE_API_PORT: String(apiPort) },

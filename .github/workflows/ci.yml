@@ -31,11 +31,9 @@ jobs:
       - name: Install, build and audit
         run: |
           npm ci --ignore-scripts
-          npm ci --prefix rentnest-frontend --ignore-scripts
           npm run lint
           npm run build
           npm audit --audit-level=moderate
-          npm audit --prefix rentnest-frontend --audit-level=moderate
       - name: Prepare isolated MySQL
         run: npm run setup
       - name: API integration tests
