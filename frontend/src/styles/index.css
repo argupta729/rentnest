@@ -44,6 +44,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .button-primary:hover { background: var(--deep); }
 .button-outline { background: transparent; border-color: #a8b5a8; color: var(--ink); }
 .button-outline:hover { background: #eaf0e6; }
+.button-outline[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fffefa; }
+.button-outline[aria-pressed="true"]:hover { background: var(--deep); border-color: var(--deep); }
 .button:disabled, .save-button:disabled { cursor: wait; opacity: .65; }
 .pagination .button:disabled { cursor: default; }
 
@@ -146,7 +148,7 @@ textarea { resize: vertical; }
 .notice.error { background: #fff1ee; color: #762c20; border-color: #d6aa9e; }
 .notice.success { background: #e9f1e7; color: #1e4a34; border-color: #b3ccb9; }
 .notice.empty { padding: 1.5rem; }
-.inline-error { margin-block: .6rem 0; color: #762c20; }
+.inline-error { display: block; margin-block: .45rem 0; color: #762c20; font-size: .88rem; font-weight: 600; }
 
 .detail-grid { display: grid; grid-template-columns: 1.8fr 1fr; gap: 1.2rem; align-items: start; }
 .detail-media { border-radius: .5rem; overflow: hidden; }

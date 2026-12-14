@@ -71,8 +71,23 @@ async function writeFeatures(connection, propertyId, input) {
 }
 
 function formatProperty(property) {
-    const { legacy_image: _legacy, ...publicFields } = property;
-    return { ...publicFields, amenities: typeof property.amenities === 'string' ? JSON.parse(property.amenities) : property.amenities ?? [] };
+    const formatted = {
+        id: property.id,
+        title: property.title,
+        description: property.description,
+        rent: property.rent,
+        city: property.city,
+        location: property.location,
+        property_type: property.property_type,
+        bedrooms: property.bedrooms,
+        area_sqft: property.area_sqft,
+        image: property.image,
+        created_at: property.created_at,
+        furnishing: property.furnishing ?? null,
+        amenities: typeof property.amenities === 'string' ? JSON.parse(property.amenities) : property.amenities ?? [],
+    };
+    if (property.published !== undefined) formatted.published = property.published;
+    return formatted;
 }
 
 function catalogueFilter(query) {

@@ -18,8 +18,8 @@ exports.register = async (req, res) => {
     const input = credentials(req.body);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const role = req.body?.role ?? 'tenant';
-    if (!input || !name || name.length > 80 || input.password.length < 12 ||
-        !['tenant', 'owner'].includes(role)) {
+    if (!input || !name || name.length > 80 || /[\r\n\0\x00-\x1f\x7f]/.test(name) ||
+        input.password.length < 12 || !['tenant', 'owner'].includes(role)) {
         return res.status(400).json({
             message: 'Enter a name, valid email, supported account type and a password of at least 12 characters and at most 72 bytes.',
         });
@@ -55,6 +55,13 @@ exports.login = async (req, res) => {
 
 exports.session = (req, res) => {
     res.json({ user: req.user, csrfToken: req.session.csrf });
+};
+
+exports.sessionStatus = (req, res) => {
+    if (!req.user || !req.session) {
+        return res.json({ authenticated: false });
+    }
+    return res.json({ authenticated: true, user: req.user, csrfToken: req.session.csrf });
 };
 
 exports.logout = async (req, res) => {

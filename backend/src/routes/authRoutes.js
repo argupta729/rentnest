@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const { rateLimit } = require('express-rate-limit');
 const auth = require('../controllers/authController');
-const { sameOrigin, requireSession, requireCsrf } = require('../middleware/session');
+const { sameOrigin, optionalSession, requireSession, requireCsrf } = require('../middleware/session');
 
 const authLimit = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -17,6 +17,7 @@ router.use((_req, res, next) => {
 });
 router.post('/register', sameOrigin, authLimit, auth.register);
 router.post('/login', sameOrigin, authLimit, auth.login);
+router.get('/status', optionalSession, auth.sessionStatus);
 router.get('/session', requireSession, auth.session);
 router.post('/logout', sameOrigin, requireSession, requireCsrf, auth.logout);
 

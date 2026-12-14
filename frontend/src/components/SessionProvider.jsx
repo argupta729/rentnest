@@ -16,10 +16,12 @@ export default function SessionProvider({ children }) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    api('/auth/session', { signal }).then(setSession).catch(error => {
+    api('/auth/status', { signal }).then(data => {
+      if (data.authenticated) setSession({ user: data.user, csrfToken: data.csrfToken })
+      else setSession(null)
+    }).catch(error => {
       if (error.name === 'AbortError') return
-      if (error.status === 401) setSession(null)
-      else setSessionError('We could not check your session. Please try again.')
+      setSessionError('We could not check your session. Please try again.')
     }).finally(() => {
       if (!signal.aborted) setPending(false)
     })

@@ -423,3 +423,47 @@ test('owner gallery editing and keyboard-operable listing gallery work end to en
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByRole('heading', { name: propertyTitle })).toBeVisible();
 });
+
+test('browser console, network hygiene, storage privacy, and attribution render cleanly', async ({ page }) => {
+    const consoleIssues = [];
+    const pageErrors = [];
+    const failedResponses = [];
+
+    page.on('console', msg => {
+        const text = msg.text();
+        if (/^\[vite\] (connecting\.\.\.|connected\.)$/.test(text)) return;
+        if (['error', 'warning', 'log', 'debug'].includes(msg.type())) {
+            consoleIssues.push(`${msg.type()}: ${text}`);
+        }
+    });
+    page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('response', response => {
+        if (response.status() >= 400) {
+            failedResponses.push(`${response.status()} ${response.url()}`);
+        }
+    });
+
+    for (const route of ['/', '/properties', '/about', '/faq', '/contact', '/login', '/register']) {
+        await page.goto(route);
+        await page.waitForLoadState('networkidle');
+    }
+
+    await page.goto('/about');
+    await expect(page.getByRole('heading', { name: 'Aryan Gupta' })).toBeVisible();
+    await expect(page.getByText('Lead Developer & Project Maintainer')).toBeVisible();
+    await expect(page.getByRole('link', { name: /github\.com\/argupta729/i })).toHaveAttribute('href', 'https://github.com/argupta729');
+    await expect(page.getByText(/Divyanshi Tailor/)).toBeVisible();
+    await expect(page.getByText(/Garima/)).toBeVisible();
+
+    const browserStorage = await page.evaluate(() => ({
+        localLength: window.localStorage.length,
+        sessionLength: window.sessionStorage.length,
+        cookies: document.cookie,
+    }));
+    expect(browserStorage.localLength).toBe(0);
+    expect(browserStorage.sessionLength).toBe(0);
+    expect(browserStorage.cookies).not.toContain('rentnest_session');
+    expect(pageErrors).toEqual([]);
+    expect(consoleIssues).toEqual([]);
+    expect(failedResponses).toEqual([]);
+});

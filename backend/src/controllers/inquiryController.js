@@ -2,8 +2,10 @@ const pool = require('../config/db');
 const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../utils/pagination');
 
 function message(value) {
-    const text = typeof value === 'string' ? value.trim() : '';
-    return text.length >= 10 && text.length <= 1000 ? text : null;
+    if (typeof value !== 'string') return null;
+    const text = value.replace(/\r\n/g, '\n').trim();
+    if (text.length < 10 || text.length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+    return text;
 }
 
 const missingListing = res => res.status(404).json({ message: 'Listing not found.' });

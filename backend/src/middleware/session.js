@@ -36,30 +36,49 @@ function clearSession(res) {
     res.clearCookie(cookieName, cookieOptions);
 }
 
-async function requireSession(req, res, next) {
+async function authenticateRequest(req) {
     const prefix = cookieName + '=';
     const cookie = req.get('cookie')?.split(';').map(part => part.trim())
         .find(part => part.startsWith(prefix));
+    if (!cookie) return null;
     let claims;
     try {
-        claims = jwt.verify(cookie?.slice(prefix.length), jwtSecret, {
+        claims = jwt.verify(cookie.slice(prefix.length), jwtSecret, {
             algorithms: ['HS256'], issuer, audience,
         });
     } catch {
-        return res.status(401).json({ message: 'Please sign in to continue.' });
+        return null;
     }
     if (typeof claims.jti !== 'string' || !/^\d+$/.test(claims.sub) ||
         !/^[a-f0-9]{64}$/.test(claims.csrf)) {
-        return res.status(401).json({ message: 'Please sign in to continue.' });
+        return null;
     }
     const [[user]] = await pool.execute(`
         SELECT u.id, u.name, u.email, u.role
         FROM sessions s JOIN users u ON s.user_id = u.id
         WHERE s.id = ? AND u.id = ? AND s.expires_at > CURRENT_TIMESTAMP
     `, [claims.jti, Number(claims.sub)]);
-    if (!user) return res.status(401).json({ message: 'Please sign in to continue.' });
-    req.user = user;
-    req.session = { id: claims.jti, csrf: claims.csrf };
+    if (!user) return null;
+    return {
+        user: { id: user.id, name: user.name, email: user.email, role: user.role },
+        session: { id: claims.jti, csrf: claims.csrf },
+    };
+}
+
+async function optionalSession(req, _res, next) {
+    const auth = await authenticateRequest(req);
+    if (auth) {
+        req.user = auth.user;
+        req.session = auth.session;
+    }
+    next();
+}
+
+async function requireSession(req, res, next) {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ message: 'Please sign in to continue.' });
+    req.user = auth.user;
+    req.session = auth.session;
     next();
 }
 
@@ -81,4 +100,4 @@ function requireRole(role) {
     };
 }
 
-module.exports = { sameOrigin, startSession, clearSession, requireSession, requireCsrf, requireRole };
+module.exports = { sameOrigin, startSession, clearSession, optionalSession, requireSession, requireCsrf, requireRole };
