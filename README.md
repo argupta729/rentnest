@@ -1,6 +1,6 @@
 # RentNest
 
-RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood and filter by rent, bedrooms, property type and furnishing. Tenants save homes and send rental inquiries. Owners manage listings, see real listing and inquiry counts, and reply through a private inbox.
+RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood and filter by rent, bedrooms, property type and furnishing. Tenants save homes and send rental inquiries. Owners manage listings and photo galleries, see listing and inquiry counts, and reply through a private inbox. The public site includes About Us, FAQs, and a contact form that stores support submissions.
 
 ![RentNest homepage with rental search and city links](docs/screenshots/homepage.jpg)
 
@@ -32,6 +32,28 @@ These views were captured from a running RentNest instance using synthetic listi
 ![Owner inbox with a viewing request and a reply form](docs/screenshots/owner-inquiry.jpg)
 
 ![Tenant inquiry history showing the original request and the owner's reply](docs/screenshots/tenant-inquiry.jpg)
+
+</details>
+
+<details>
+<summary>About, support and public navigation</summary>
+
+![About RentNest with the editorial introduction and links](docs/screenshots/enhancement-about.jpg)
+
+![Home page and expanded footer with property and support links](docs/screenshots/enhancement-home-footer.jpg)
+
+![Frequently asked questions grouped by tenant, owner and account topics](docs/screenshots/enhancement-faq.jpg)
+
+![Contact form with support topics and message fields](docs/screenshots/enhancement-contact.jpg)
+
+</details>
+
+<details>
+<summary>Listing photo editor and tenant gallery</summary>
+
+![Owner form showing reordered gallery photos and cover controls](docs/screenshots/enhancement-owner-photos.jpg)
+
+![Published listing with thumbnail navigation and a full-size viewing control](docs/screenshots/enhancement-gallery.jpg)
 
 </details>
 
@@ -68,6 +90,8 @@ flowchart LR
     API --> Session
     API -->|"Parameterized queries"| DB
     Session -->|"Revocable session lookup"| DB
+    API -->|"Normalized WebP"| Photos["Private storage · local or S3"]
+    Operator["Support CLI"] -->|"Separate database role"| DB
 ```
 
 ```mermaid
@@ -78,6 +102,7 @@ erDiagram
     USERS ||--o{ SESSIONS : authenticates
     PROPERTIES ||--o| PROPERTY_FEATURES : describes
     PROPERTIES ||--o{ INQUIRIES : receives
+    PROPERTIES ||--o{ PROPERTY_IMAGES : has
     USERS ||--o{ INQUIRIES : sends
     USERS {
         int id PK
@@ -104,6 +129,25 @@ erDiagram
         enum furnishing
         json amenities
     }
+    PROPERTY_IMAGES {
+        int id PK
+        int property_id FK
+        char storage_key UK
+        varchar alt_text
+        int display_order
+    }
+    CONTACT_SUBMISSIONS {
+        bigint id PK
+        char request_key UK
+        varchar sender_name
+        varchar email
+        enum category
+        enum status
+    }
+    PROPERTY_IMAGE_CLEANUP {
+        char storage_key PK
+        datetime delete_after
+    }
     INQUIRIES {
         int id PK
         int property_id FK
@@ -122,11 +166,14 @@ Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/pr
 
 Migrations `005` and `006` add the features and inquiry tables without replacing existing listing rows. Furnishing remains unspecified for older listings until an owner sets it. The inquiry table enforces unique property and tenant pairs and foreign keys to both records.
 
+Migrations `007` through `009` add contact submissions, ordered gallery images and a durable image cleanup queue. A contact submission can be sent by a visitor and does not need a user record. Existing property image URLs remain a fallback. See [support and photograph operations](docs/ENHANCEMENT_OPERATIONS.md) for API contracts, upload limits, local and S3 storage, and the operator CLI.
+
 ## Security
 
 - Passwords are hashed with bcrypt. Sessions use an HttpOnly cookie and can be revoked on logout. Production requires HTTPS, uses a Secure cookie, and verifies the MySQL TLS certificate.
 - The API checks session, role, and listing ownership on protected actions. Tenant saves and inquiry history are scoped to the signed-in tenant. Owners can read and reply to inquiries for their own listings.
 - Writes check the request origin and, for authenticated actions, the session's CSRF token. Login and write routes have rate limits, and SQL values are parameterized.
+- Photographs require ownership before upload parsing. The server validates raster signatures and dimensions, re-encodes images and keeps draft photos private. Support submissions have no public read endpoint.
 
 ## Verification
 
@@ -140,7 +187,7 @@ npm audit --audit-level=moderate
 npm audit --prefix rentnest-frontend --audit-level=moderate
 ```
 
-Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. Use a separate checkout and alternate QA ports if your RentNest demo is already running. The tests use synthetic accounts, clean up their own data, and exercise the owner and tenant flow, private inquiries, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs these checks plus a redacted scan of the release tree.
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. Use a separate checkout and alternate QA ports if your RentNest demo is already running. The tests use synthetic accounts and cover the owner and tenant flow, private inquiries, contact persistence, photo uploads, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs the API and browser suites plus a redacted scan of the release tree.
 
 See the [release checklist](docs/RELEASE_CHECKLIST.md) for Docker QA evidence and remaining release gates.
 
@@ -150,13 +197,16 @@ See the [release checklist](docs/RELEASE_CHECKLIST.md) for Docker QA evidence an
 2. Set `NODE_ENV=production`, the exact HTTPS `APP_ORIGIN`, and a new `JWT_SECRET` of at least 32 bytes. Set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_TLS=true`. Use `DB_CA_FILE` when the database uses a private CA. Store secrets in the deployment environment.
 3. Install both dependency trees with `npm ci --ignore-scripts` and `npm ci --prefix rentnest-frontend --include=dev --ignore-scripts`. Run `npm run build`, then run `npm run migrate` with the migration account. Start the API with `npm start` using the runtime account. Express serves the built frontend and API from the same origin.
 4. Put the app behind a trusted HTTPS reverse proxy. Bind to loopback if the proxy runs on the same host. Set `HOST=0.0.0.0` only when the hosting network requires it, with network controls that restrict direct access. Set `TRUST_PROXY_HOPS` to the exact trusted hop count and configure the edge to strip untrusted forwarded headers. Check `/api/ready` before directing traffic to a new deployment.
-5. Smoke-test deep links, sign-in and listing writes over HTTPS. Back up MySQL before release. Keep the prior build available for rollback and plan any database restore separately.
+5. Set up a private object bucket to enable production uploads and schedule the image cleanup command. Provision separate support operator credentials only if you need the support CLI.
+6. Smoke-test deep links, sign-in and listing writes over HTTPS. Back up MySQL before release. Keep the prior build available for rollback and plan any database restore separately.
 
 The first RentNest commit contains a prior JWT signing secret. The local replacement was generated independently. If any hosted service still uses the old signing key or credentials from team configuration examples, rotate those values in the host and invalidate existing sessions. Treat older clones and history as potentially containing those values.
 
 ## Credits
 
 RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. The project owner confirmed permission to adapt and publish the team code and assets in this repository on December 11, 2026.
+
+The enhancement phase adapted the team reference’s public-page structure and photo-management ideas. RentNest uses its own persisted contact form, photo ordering and authorization.
 
 The verified MVP baseline is `f21fe81`. The refinement in `566ceb5` added inquiries and replies, furnishing and amenities, advanced catalogue filters, paginated dashboards, and owner statistics backed by database records.
 
