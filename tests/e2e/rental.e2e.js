@@ -130,7 +130,13 @@ test('owner lists a home, tenant filters and saves it, and the owner answers the
         await expect(tenantPage.getByRole('link', { name: title })).toBeVisible();
         await tenantPage.getByRole('button', { name: 'Remove ' + title + ' from saved homes' }).click();
         await expect(tenantPage.getByText('You haven’t saved any homes yet.')).toBeVisible();
-        await tenantPage.getByRole('button', { name: 'Log out' }).click();
+        const [logout] = await Promise.all([
+            tenantPage.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/logout' &&
+                response.request().method() === 'POST'),
+            tenantPage.getByRole('button', { name: 'Log out' }).click(),
+        ]);
+        expect(logout.status()).toBe(204);
+        await expect(tenantPage.getByRole('link', { name: 'Log in', exact: true })).toBeVisible();
         await tenantPage.goto('/dashboard');
         await expect(tenantPage.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
     } finally {
