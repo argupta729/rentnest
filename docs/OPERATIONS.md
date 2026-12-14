@@ -1,0 +1,74 @@
+# RentNest Operations
+
+This guide covers database upgrades, the Contact Us support CLI, email outbox processing, and listing photograph storage.
+
+## Database backup and migrations
+
+Back up `rentnest_db` and `rentnest_test` to protected storage outside Git before applying migrations. Restore and verify backups in an isolated schema before upgrading production.
+
+```sh
+npm run migrate
+DB_NAME=rentnest_test npm run migrate
+```
+
+Migrations are stored in `database/migrations/` (`001` through `010`) and tracked by SHA-256 checksum in `schema_migrations`. Migration `010_contact_email_outbox.sql` adds `contact_email_outbox` without retroactively queuing or emailing pre-existing `contact_submissions` rows.
+
+## Contact Us support queue and email delivery
+
+### Database permissions
+
+- Application runtime account (`DB_USER`): `SELECT, INSERT` on `contact_submissions` and `SELECT, INSERT, UPDATE` on `contact_email_outbox`.
+- Support operator account (`CONTACT_OPERATOR_DB_USER`): distinct MySQL account with `SELECT, UPDATE` on `contact_submissions` and `contact_email_outbox`. Never share credentials with `DB_USER`.
+
+### Support operator CLI
+
+Run operator commands from a private terminal because `show` prints message contents:
+
+```sh
+npm run support -- list
+npm run support -- show 123
+npm run support -- resolve 123
+npm run support -- mail-status
+npm run support -- retry-mail 123
+```
+
+- `list`: shows the oldest 25 open submissions with email delivery status and sanitized error classification.
+- `show ID`: prints the submission details and outbox delivery metadata (`status`, attempt counts, timestamps, `last_error_code`).
+- `resolve ID`: marks an open submission as `resolved`.
+- `mail-status`: lists up to 25 pending, processing, or failed outbox items.
+- `retry-mail ID`: resets a `failed` or `pending` outbox item to `pending` with `attempt_count = 0` so it is picked up on the next worker run.
+
+### Processing pending email notifications
+
+Run the outbox worker periodically (for example via cron or a scheduled job) to process due retries and any pending items:
+
+```sh
+npm run mail:process
+```
+
+The worker prints a sanitized JSON summary (`processed`, `sent`, `retried`, `failed`, `skipped`) without logging message bodies or credentials.
+
+### Email configuration
+
+Set email variables in the protected server environment (`.env` locally, never committed):
+
+| Variable | Purpose |
+| --- | --- |
+| `MAIL_ENABLED` | Set `true` to enable SMTP dispatch, or `false` to store submissions without sending |
+| `CONTACT_RECIPIENT_EMAIL` | Protected server-side inbox that receives Contact Us notifications |
+| `MAIL_FROM` | Authorized sender address or `RentNest Support <sender@domain>` |
+| `SMTP_HOST` | SMTP relay hostname |
+| `SMTP_PORT` | SMTP port (`587` for STARTTLS, `465` for implicit TLS) |
+| `SMTP_SECURE` | `true` for port 465, `false` for STARTTLS on 587 |
+| `SMTP_USER` | SMTP authentication username |
+| `SMTP_PASSWORD` | SMTP authentication password / app password |
+
+For Gmail SMTP (`smtp.gmail.com`, port `587`, `SMTP_SECURE=false` or port `465`, `SMTP_SECURE=true`), enable 2-Step Verification on the sending Google account and generate a dedicated App Password for `SMTP_PASSWORD`, or use an authorized transactional SMTP relay (such as Postmark, Amazon SES, or Brevo) matching your `MAIL_FROM` domain.
+
+## Property photo gallery and cleanup
+
+- `GET /api/properties/image-settings`: returns owner upload bounds (`enabled`, `maxImages`, `maxBytes`).
+- `PUT /api/properties/mine/:id/images`: multipart upload (`photos` + JSON `manifest` with `revision` and ordered `{id|file, alt}` items). Outdated revisions return `409`.
+- `GET /api/property-images/:key`: serves normalized WebP images; draft listing images require the authenticated listing owner.
+- Development defaults to local private storage in `.rentnest-runtime/property-images`. Production disables local disk storage and requires `IMAGE_STORAGE_DRIVER=s3` with HTTPS `IMAGE_S3_ENDPOINT`, `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY`.
+- Schedule `npm run images:clean` periodically when uploads are enabled to delete orphaned keys recorded in `property_image_cleanup` (up to 50 due keys per run).

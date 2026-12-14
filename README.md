@@ -1,12 +1,73 @@
 # RentNest
 
-RentNest is a rental catalogue and listing manager. Visitors search published homes by title, city or neighbourhood and filter by rent, bedrooms, property type and furnishing. Tenants save homes and send rental inquiries. Owners manage listings and photo galleries, see listing and inquiry counts, and reply through a private inbox. The public site includes About Us, FAQs, and a contact form that stores support submissions.
+RentNest is a full-stack rental catalogue and listing management application built with React, Vite, Express, and MySQL. Visitors browse and filter published homes, tenants save shortlists and send rental inquiries, owners manage listings and photo galleries from a private dashboard, and visitors can reach support through a persisted Contact Us workflow with durable email notifications.
 
 ![RentNest homepage with rental search and city links](docs/screenshots/homepage.jpg)
 
+## Key features
+
+- **Public rental catalogue**: Search by title, city, or neighbourhood; filter by property type, monthly rent range, bedrooms, and furnishing; and sort by recency or price.
+- **Tenant workflow**: Create a tenant account, save and manage a shortlist of published homes, and send rental inquiries directly from property detail pages with reply tracking in Inquiry history.
+- **Owner workflow**: Create, edit, publish, and unpublish listings; upload, label, reorder, and set cover photos (JPEG, PNG, or WebP converted to stripped WebP); and reply to tenant inquiries from the Inquiry inbox with counts derived from database records.
+- **Contact Us support**: Public support form with field validation, idempotent submission handling, MySQL persistence, a durable email outbox with bounded retries, and a private operator CLI.
+- **Accessibility and security**: Keyboard-navigable layouts across desktop and mobile viewports, bcrypt password hashing, revocable `HttpOnly` cookie sessions, CSRF and origin checks, parameterized SQL, Helmet CSP headers, and sanitized error responses.
+
+## Technology stack
+
+- **Frontend**: React 19, React Router 7, Vite 8
+- **Backend**: Node.js 24, Express 5, Helmet, Multer, Sharp, Nodemailer
+- **Database**: MySQL 8.4 (`mysql2/promise`)
+- **Testing & QA**: Node test runner (`node --test`), Playwright (Chromium), `@axe-core/playwright`, ESLint
+
+## Architecture overview
+
+```mermaid
+flowchart LR
+    Browser["Browser · React + Vite"]
+    API["Express API · Routes & Controllers"]
+    Session["Session, CSRF & Role Middleware"]
+    DB[("MySQL 8.4")]
+    Outbox["Contact Email Outbox"]
+    SMTP["Configurable SMTP Provider"]
+    Photos["Private Storage · Local or S3"]
+    Operator["Support CLI"]
+
+    Browser -->|"Same-origin /api · HttpOnly cookie"| API
+    API --> Session
+    API -->|"Parameterized queries"| DB
+    Session -->|"Revocable session lookup"| DB
+    API -->|"Normalized WebP"| Photos
+    API -->|"Transactional queue insert"| DB
+    Outbox -->|"FOR UPDATE SKIP LOCKED"| DB
+    Outbox -->|"HTML + plain-text"| SMTP
+    Operator -->|"Separate DB role"| DB
+```
+
+For the database ER diagram, outbox retry lifecycle, and security design details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository structure
+
+```text
+RentNest/
+├── frontend/               # React + Vite SPA (components, pages, hooks, services, styles)
+├── backend/                # Express API (config, controllers, middleware, routes, services)
+├── database/
+│   ├── migrations/         # Versioned SQL migrations (001 through 010)
+│   ├── seeds/              # Synthetic demo accounts and sample listings
+│   └── init-test.sql       # Docker Compose test schema bootstrap
+├── tests/
+│   ├── integration/        # API, Contact Us email outbox, and security/privacy tests
+│   └── e2e/                # Playwright Chromium desktop, mobile, and axe suites
+├── scripts/                # Setup, dev runner, migration, support CLI, and mail worker
+├── docs/                   # Architecture, operations, deployment, and screenshots
+├── .env.example            # Safe environment variable template
+├── docker-compose.yml      # Local MySQL 8.4 service definition
+└── package.json            # Root npm workspace scripts
+```
+
 ## Screenshots
 
-These views were captured from a running RentNest instance using synthetic listings, accounts, and messages.
+These screenshots were captured from a running RentNest instance using synthetic accounts, listings, and messages.
 
 <details>
 <summary>Catalogue and property details</summary>
@@ -14,6 +75,8 @@ These views were captured from a running RentNest instance using synthetic listi
 ![Catalogue with search, filters, and four rental listings](docs/screenshots/catalogue.jpg)
 
 ![The Courtyard House listing with rent, furnishing, and amenities](docs/screenshots/property-details.jpg)
+
+![Published listing with thumbnail navigation and a full-size viewing control](docs/screenshots/enhancement-gallery.jpg)
 
 </details>
 
@@ -23,6 +86,8 @@ These views were captured from a running RentNest instance using synthetic listi
 ![Tenant dashboard with a saved home and a link to inquiry history](docs/screenshots/tenant-dashboard.jpg)
 
 ![Owner dashboard with publication controls and counts derived from listing and inquiry records](docs/screenshots/owner-dashboard.jpg)
+
+![Owner form showing reordered gallery photos and cover controls](docs/screenshots/enhancement-owner-photos.jpg)
 
 </details>
 
@@ -36,7 +101,7 @@ These views were captured from a running RentNest instance using synthetic listi
 </details>
 
 <details>
-<summary>About, support and public navigation</summary>
+<summary>About, FAQ, Contact Us, and footer</summary>
 
 ![About RentNest with the editorial introduction and links](docs/screenshots/enhancement-about.jpg)
 
@@ -48,134 +113,51 @@ These views were captured from a running RentNest instance using synthetic listi
 
 </details>
 
-<details>
-<summary>Listing photo editor and tenant gallery</summary>
+## Installation and local setup
 
-![Owner form showing reordered gallery photos and cover controls](docs/screenshots/enhancement-owner-photos.jpg)
-
-![Published listing with thumbnail navigation and a full-size viewing control](docs/screenshots/enhancement-gallery.jpg)
-
-</details>
-
-## Run locally
-
-Install Node.js 24, npm and Docker with Compose. Use `http://127.0.0.1:5174` in the browser. The API binds to loopback on port 5002 and MySQL binds to loopback on 3307.
+Prerequisites: **Node.js 24**, **npm**, and **Docker with Compose** (or a local MySQL 8.4 instance on loopback port `3307`).
 
 ```sh
 npm ci --ignore-scripts
-npm ci --prefix rentnest-frontend --ignore-scripts
 npm run setup
 npm run dev
 ```
 
-`npm run setup` creates an ignored `.env`, starts the project-scoped `rentnest-placement` MySQL 8.4 service, migrates `rentnest_db`, and adds synthetic listings. The Compose initializer creates `rentnest_test` in the same dedicated local server. Running setup again retains the local credentials and data. To reuse the workspace-local native MySQL instance, run `npm run env`, `npm run migrate`, `npm run seed`, and `npm run dev` with the native instance running on 3307.
+`npm run setup` performs four steps:
+1. Creates a local `.env` from [.env.example](.env.example) with randomly generated local credentials (`npm run env`).
+2. Starts the MySQL 8.4 service on loopback `127.0.0.1:3307` (`npm run db:up`), creating `rentnest_db` and `rentnest_test`.
+3. Applies all database migrations (`npm run migrate`).
+4. Seeds synthetic demo accounts and listings (`npm run seed`, disabled in production).
 
-### Demo
+Open `http://127.0.0.1:5174` in your browser. The Express API listens on `127.0.0.1:5002` and Vite proxies `/api` requests to it.
 
-- Open **Find a home**, try the rent and furnishing filters, and sort by price.
-- Sign in with `owner@rentnest.example` to manage listings and set furnishing and amenities.
-- Sign in as `tenant@rentnest.example` in a separate browser session. Save a published listing and send an inquiry from its detail page. Reply from the owner's **Inquiry inbox**, then check the tenant's **Inquiry history**.
+If you are using a local native MySQL 8.4 instance on port `3307` instead of Docker:
 
-Both synthetic demo accounts use the generated `DEMO_PASSWORD` in the local `.env`. Read it locally when signing in. Use separate accounts for owner and tenant during testing. The seed command is disabled in production.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Browser["Browser · React + Vite"]
-    API["Express · routes and controllers"]
-    Session["Session, CSRF and role checks"]
-    DB[("MySQL 8.4")]
-    Browser -->|"Same-origin /api · session cookie"| API
-    API --> Session
-    API -->|"Parameterized queries"| DB
-    Session -->|"Revocable session lookup"| DB
-    API -->|"Normalized WebP"| Photos["Private storage · local or S3"]
-    Operator["Support CLI"] -->|"Separate database role"| DB
+```sh
+npm run env
+npm run migrate
+npm run seed
+npm run dev
 ```
 
-```mermaid
-erDiagram
-    USERS ||--o{ PROPERTIES : owns
-    USERS ||--o{ SAVED_PROPERTIES : saves
-    PROPERTIES ||--o{ SAVED_PROPERTIES : appears_in
-    USERS ||--o{ SESSIONS : authenticates
-    PROPERTIES ||--o| PROPERTY_FEATURES : describes
-    PROPERTIES ||--o{ INQUIRIES : receives
-    PROPERTIES ||--o{ PROPERTY_IMAGES : has
-    USERS ||--o{ INQUIRIES : sends
-    USERS {
-        int id PK
-        varchar email UK
-        enum role
-    }
-    PROPERTIES {
-        int id PK
-        int owner_id FK
-        decimal rent
-        boolean published
-    }
-    SAVED_PROPERTIES {
-        int user_id PK,FK
-        int property_id PK,FK
-    }
-    SESSIONS {
-        char id PK
-        int user_id FK
-        timestamp expires_at
-    }
-    PROPERTY_FEATURES {
-        int property_id PK,FK
-        enum furnishing
-        json amenities
-    }
-    PROPERTY_IMAGES {
-        int id PK
-        int property_id FK
-        char storage_key UK
-        varchar alt_text
-        int display_order
-    }
-    CONTACT_SUBMISSIONS {
-        bigint id PK
-        char request_key UK
-        varchar sender_name
-        varchar email
-        enum category
-        enum status
-    }
-    PROPERTY_IMAGE_CLEANUP {
-        char storage_key PK
-        datetime delete_after
-    }
-    INQUIRIES {
-        int id PK
-        int property_id FK
-        int tenant_id FK
-        varchar message
-        varchar reply
-        timestamp replied_at
-    }
-```
+### Demo accounts
 
-Public reads use `GET /api/properties` and `GET /api/properties/:id`. The catalogue supports `q`, `city`, `property_type`, `min_rent`, `max_rent`, `bedrooms`, `furnishing`, `page` and `sort` (`newest`, `price_asc`, `price_desc`). Auth routes are under `/api/auth`.
+- **Owner**: `owner@rentnest.example`
+- **Tenant**: `tenant@rentnest.example`
+- **Password**: Read `DEMO_PASSWORD` from your local `.env` file.
 
-Owners use `/api/properties/mine` and listing write routes. Tenants use `/api/properties/saved` and `/api/properties/saved/:id`. The saved-status lookup is scoped to the signed-in tenant and accepts up to 12 listing IDs. Private lists are paginated.
+## Environment configuration
 
-`GET /api/inquiries` returns only the signed-in owner's inbox or the signed-in tenant's history. A tenant can send one inquiry per published property via `POST /api/inquiries/property/:propertyId`. Its listing owner can send one reply via `POST /api/inquiries/:id/reply`. Unpublishing a property keeps existing inquiries available to their participants. Cookie-authenticated writes require the configured `Origin` and the per-session `X-CSRF-Token`.
+Copy or generate `.env` from [.env.example](.env.example). Core settings include:
 
-Migrations `005` and `006` add the features and inquiry tables without replacing existing listing rows. Furnishing remains unspecified for older listings until an owner sets it. The inquiry table enforces unique property and tenant pairs and foreign keys to both records.
+- **Application**: `NODE_ENV`, `HOST`, `PORT`, `APP_ORIGIN`, `JWT_SECRET`, `TRUST_PROXY_HOPS`
+- **Database**: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_TEST_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TLS`, `DB_CA_FILE`
+- **Contact Us email delivery**: `MAIL_ENABLED`, `CONTACT_RECIPIENT_EMAIL`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`
+- **Property image storage**: `IMAGE_STORAGE_DRIVER`, `IMAGE_STORAGE_DIR`, `IMAGE_MAX_COUNT`, `IMAGE_MAX_MIB`, `IMAGE_MAX_DIMENSION`, `IMAGE_S3_*`
 
-Migrations `007` through `009` add contact submissions, ordered gallery images and a durable image cleanup queue. A contact submission can be sent by a visitor and does not need a user record. Existing property image URLs remain a fallback. See [support and photograph operations](docs/ENHANCEMENT_OPERATIONS.md) for API contracts, upload limits, local and S3 storage, and the operator CLI.
+When `MAIL_ENABLED=false`, Contact Us submissions are stored in MySQL and queued in `contact_email_outbox` without requiring live SMTP credentials. When `MAIL_ENABLED=true`, valid `CONTACT_RECIPIENT_EMAIL`, `MAIL_FROM`, and `SMTP_HOST` values are required. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for support CLI usage and mail worker scheduling.
 
-## Security
-
-- Passwords are hashed with bcrypt. Sessions use an HttpOnly cookie and can be revoked on logout. Production requires HTTPS, uses a Secure cookie, and verifies the MySQL TLS certificate.
-- The API checks session, role, and listing ownership on protected actions. Tenant saves and inquiry history are scoped to the signed-in tenant. Owners can read and reply to inquiries for their own listings.
-- Writes check the request origin and, for authenticated actions, the session's CSRF token. Login and write routes have rate limits, and SQL values are parameterized.
-- Photographs require ownership before upload parsing. The server validates raster signatures and dimensions, re-encodes images and keeps draft photos private. Support submissions have no public read endpoint.
-
-## Verification
+## Running checks and tests
 
 ```sh
 npm run lint
@@ -184,30 +166,36 @@ npm test
 npx playwright install chromium
 npm run test:e2e
 npm audit --audit-level=moderate
-npm audit --prefix rentnest-frontend --audit-level=moderate
+npm run verify:tree
 ```
 
-Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` with an installed Chrome browser. Playwright starts its own servers on 5002 and 5174 against `rentnest_test`. Use a separate checkout and alternate QA ports if your RentNest demo is already running. The tests use synthetic accounts and cover the owner and tenant flow, private inquiries, contact persistence, photo uploads, mobile navigation and keyboard access. CI installs from both lockfiles, creates a fresh database, and runs the API and browser suites plus a redacted scan of the release tree.
+If an installed Chrome browser is already available locally, you can run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Integration and browser suites run exclusively against `rentnest_test`.
 
-See the [release checklist](docs/RELEASE_CHECKLIST.md) for Docker QA evidence and remaining release gates.
+### Operational commands
 
-## Production deployment
+```sh
+npm run mail:process                  # Process due Contact Us outbox notifications
+npm run images:clean                  # Remove expired orphaned images from storage
+npm run support -- list               # List open support submissions (operator DB role)
+npm run support -- show 123           # Inspect submission and email delivery status
+npm run support -- mail-status        # View pending/failed outbox items
+npm run support -- retry-mail 123     # Re-queue a failed notification for delivery
+npm run support -- resolve 123        # Mark an open submission as resolved
+```
 
-1. Provision a separate MySQL 8.4 database on private networking. Use a migration account for DDL and a runtime account with only the required data access. Avoid granting production access to `rentnest_test`.
-2. Set `NODE_ENV=production`, the exact HTTPS `APP_ORIGIN`, and a new `JWT_SECRET` of at least 32 bytes. Set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_TLS=true`. Use `DB_CA_FILE` when the database uses a private CA. Store secrets in the deployment environment.
-3. Install both dependency trees with `npm ci --ignore-scripts` and `npm ci --prefix rentnest-frontend --include=dev --ignore-scripts`. Run `npm run build`, then run `npm run migrate` with the migration account. Start the API with `npm start` using the runtime account. Express serves the built frontend and API from the same origin.
-4. Put the app behind a trusted HTTPS reverse proxy. Bind to loopback if the proxy runs on the same host. Set `HOST=0.0.0.0` only when the hosting network requires it, with network controls that restrict direct access. Set `TRUST_PROXY_HOPS` to the exact trusted hop count and configure the edge to strip untrusted forwarded headers. Check `/api/ready` before directing traffic to a new deployment.
-5. Set up a private object bucket to enable production uploads and schedule the image cleanup command. Provision separate support operator credentials only if you need the support CLI.
-6. Smoke-test deep links, sign-in and listing writes over HTTPS. Back up MySQL before release. Keep the prior build available for rollback and plan any database restore separately.
+## Deployment prerequisites
 
-The first RentNest commit contains a prior JWT signing secret. The local replacement was generated independently. If any hosted service still uses the old signing key or credentials from team configuration examples, rotate those values in the host and invalidate existing sessions. Treat older clones and history as potentially containing those values.
+Production deployment requires HTTPS (`APP_ORIGIN`), a `JWT_SECRET` of at least 32 bytes, private MySQL 8.4 with `DB_TLS=true`, a private S3-compatible bucket if image uploads are enabled, and configured SMTP credentials for live Contact Us delivery. Never reuse historical credentials from initial commit `d7cef4a` or early team configuration examples in any deployed environment. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full production guide.
 
-## Credits
+## Maintainer and contributions
 
-RentNest began as a collaborative project. Divyanshi Tailor’s navigation, landing page and listing form work informed the adapted UI. Garima’s property catalogue, detail and dashboard work, API and schema informed the integrated workflows. See the original contributions at commits [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af). The original histories remain intact. The project owner confirmed permission to adapt and publish the team code and assets in this repository on December 11, 2026.
+**Aryan Gupta — Lead Developer & Project Maintainer**
+- GitHub: [github.com/argupta729](https://github.com/argupta729)
+- Responsibilities: Full-stack development, application architecture, MySQL database integration, inquiry and gallery workflows, Contact Us email delivery, security hardening, automated testing, repository restructuring, and release engineering.
 
-The enhancement phase adapted the team reference’s public-page structure and photo-management ideas. RentNest uses its own persisted contact form, photo ordering and authorization.
+RentNest originated as a collaborative project before Aryan Gupta's independent full-stack redevelopment and integration. Original team contributions are preserved in the referenced history:
+- **Divyanshi Tailor** — original team contributor, including navigation, landing page, and listing interface contributions.
+- **Garima** — original team contributor, including property workflows, catalogue, dashboard, API, and database contributions.
+- Original reference commits: [4705be7](https://github.com/divyanshitailor/intern_nw/commit/4705be7), [2b535c6](https://github.com/divyanshitailor/intern_nw/commit/2b535c6), [3267e9e](https://github.com/divyanshitailor/intern_nw/commit/3267e9e), and [99b01af](https://github.com/divyanshitailor/intern_nw/commit/99b01af).
 
-The verified MVP baseline is `f21fe81`. The refinement in `566ceb5` added inquiries and replies, furnishing and amenities, advanced catalogue filters, paginated dashboards, and owner statistics backed by database records.
-
-Local photos illustrate synthetic listings and are provided under the [Unsplash License](https://unsplash.com/license). Sources are [hero](https://images.unsplash.com/photo-1600607687939-ce8a6c25118c), [courtyard](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0), [lightwell](https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3), [studio](https://images.unsplash.com/photo-1616486338812-3dadae4b4ace), and [terrace](https://images.unsplash.com/photo-1600607687920-4e2a09cf159d).
+Sample listing photos in `frontend/public/homes/` are provided under the [Unsplash License](https://unsplash.com/license): [hero](https://images.unsplash.com/photo-1600607687939-ce8a6c25118c), [courtyard](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0), [lightwell](https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3), [studio](https://images.unsplash.com/photo-1616486338812-3dadae4b4ace), and [terrace](https://images.unsplash.com/photo-1600607687920-4e2a09cf159d).
