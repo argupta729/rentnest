@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
-const pool = require('../config/db');
 const validateContact = require('../lib/contactValidation');
+const { persistContactSubmission, sendImmediateForSubmission } = require('../lib/contactOutbox');
 
 exports.submit = async (req, res) => {
     const key = req.get('Idempotency-Key');
@@ -13,19 +13,32 @@ exports.submit = async (req, res) => {
     if (Object.keys(validation.errors).length) {
         return res.status(400).json({ message: 'Check the highlighted fields.', errors: validation.errors });
     }
-    const hash = createHash('sha256').update(JSON.stringify(validation.values)).digest('hex');
-    try {
-        const [result] = await pool.execute(
-            'INSERT INTO contact_submissions (request_key, request_hash, sender_name, email, subject, category, message) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [key.toLowerCase(), hash, ...validation.values]
-        );
-        return res.status(201).json({ id: result.insertId });
-    } catch (error) {
-        if (error.code !== 'ER_DUP_ENTRY') throw error;
-        const [[previous]] = await pool.execute(
-            'SELECT id FROM contact_submissions WHERE request_key = ? AND request_hash = ?', [key.toLowerCase(), hash]
-        );
-        if (!previous) return res.status(409).json({ message: 'Start a new request before sending a different message.' });
-        return res.json({ id: previous.id });
+    const requestKey = key.toLowerCase();
+    const requestHash = createHash('sha256').update(JSON.stringify(validation.values)).digest('hex');
+    const persisted = await persistContactSubmission({
+        requestKey,
+        requestHash,
+        values: validation.values,
+    });
+    if (persisted.conflict) {
+        return res.status(409).json({ message: 'Start a new request before sending a different message.' });
     }
+    if (!persisted.created) {
+        return res.json({
+            id: persisted.id,
+            received: true,
+            notificationStatus: persisted.notificationStatus,
+        });
+    }
+    let notificationStatus = 'pending';
+    try {
+        notificationStatus = await sendImmediateForSubmission(persisted.id);
+    } catch (error) {
+        console.error('Support email dispatch deferred:', error.code || error.name || 'UNKNOWN');
+    }
+    return res.status(201).json({
+        id: persisted.id,
+        received: true,
+        notificationStatus,
+    });
 };

@@ -30,6 +30,7 @@ app.get('/api/ready', async (_req, res) => {
         await pool.execute('SELECT property_id FROM property_features LIMIT 0');
         await pool.execute('SELECT id FROM inquiries LIMIT 0');
         await pool.execute('SELECT id FROM contact_submissions LIMIT 0');
+        await pool.execute('SELECT id FROM contact_email_outbox LIMIT 0');
         await pool.execute('SELECT id FROM property_images LIMIT 0');
         await pool.execute('SELECT storage_key FROM property_image_cleanup LIMIT 0');
         res.json({ status: 'ready' });

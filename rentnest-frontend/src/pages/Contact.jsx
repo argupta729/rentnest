@@ -29,7 +29,7 @@ export default function Contact() {
     setBusy(true)
     try {
       const saved = await api('/contact', { method: 'POST', body, idempotencyKey: request.current.key })
-      setReference(saved.id)
+      setReference({ id: saved.id, notificationStatus: saved.notificationStatus })
     } catch (failure) {
       setError(failure.message)
       setErrors(failure.fields || {})
@@ -56,7 +56,12 @@ export default function Contact() {
     <section className="contact-panel" aria-labelledby="message-heading">
       <h2 id="message-heading">Send a message</h2>
       {reference ? <div role="status" className="notice success">
-        <p>Your message has been saved. Support reference: {reference}.</p>
+        <p>
+          Your message has been saved. Support reference: {reference.id}.{' '}
+          {reference.notificationStatus === 'accepted'
+            ? 'Our support team has been notified by email.'
+            : 'Our support team can review it using this reference.'}
+        </p>
         <button type="button" className="button button-outline" onClick={() => {
           setReference(null)
           request.current = null
