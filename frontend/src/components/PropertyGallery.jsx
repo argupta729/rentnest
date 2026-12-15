@@ -35,7 +35,7 @@ export default function PropertyGallery({ property }) {
     <div className="detail-media"><Photo photo={photo} eager /></div>
     {controls()}
     <button ref={opener} className="button button-outline" type="button" onClick={() => dialog.current.showModal()}>View larger photo</button>
-    {photos.length > 1 && <div className="gallery-thumbnails" aria-label="Choose a photo">
+    {photos.length > 1 && <div className="gallery-thumbnails" role="group" aria-label="Choose a photo">
       {photos.map((item, i) => <button type="button" key={item.id} aria-pressed={index === i}
         aria-label={`View photo ${i + 1}`} onClick={() => setPosition(i)}>
         <Photo photo={{ ...item, alt: '' }} />
