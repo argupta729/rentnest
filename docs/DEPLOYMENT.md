@@ -19,7 +19,7 @@ Configure these values in your secret manager or host environment (never commit 
 - `PORT=5002`
 - `TRUST_PROXY_HOPS=<exact hop count>` (configure the edge proxy to strip untrusted `X-Forwarded-*` headers)
 - `JWT_SECRET=<random secret of at least 32 bytes>`
-- `DB_HOST` (DNS hostname on the certificate), `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TLS=true`, and `DB_CA_FILE` (if using a private CA)
+- `DB_HOST` (DNS hostname on the certificate), `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TLS=true`, `DB_CONNECT_TIMEOUT_MS=15000`, and `DB_CA_FILE` (if using a private CA)
 - Leave `MAIL_ENABLED=false` unless the chosen mail account has a verified spending policy. Configure optional SMTP or Brevo HTTPS delivery in [operations](OPERATIONS.md).
 - Leave the registration, contact and image flags off until ready. Enabled public forms require Turnstile, and uploads require private S3-compatible storage plus credentials and `IMAGE_UPLOAD_ENABLED=true`.
 
@@ -61,15 +61,17 @@ Before any public release:
 - **Origin & domain**: Use Render's HTTPS origin (`https://<service>.onrender.com`) initially for `APP_ORIGIN` and Turnstile hostname verification; `runs-on.dev` custom DNS can be added later by updating `APP_ORIGIN` and Turnstile hostnames together.
 - **Operational constraints**: Render free web services spin down after inactivity (cold starts affect the first request). Free Render instances do not include free cron jobs, so `npm run mail:process` and `npm run images:clean` require an approved external scheduler or private operator execution; queued outbox items and `resource_quotas` persist in MySQL across restarts, while per-process `express-rate-limit` counters reset on sleep/restart.
 
-### Database: Native MySQL 8.4 vs. TiDB Cloud Starter
+### Database: Native MySQL 8.4 and TiDB Cloud Starter
 
-- **Verified compatible target**: Independently hosted **MySQL 8.4** with TLS (`DB_TLS=true`), DNS hostname matching certificate SAN (`DB_HOST`), and separate migration and runtime accounts.
-- **TiDB Cloud Starter compatibility considerations** (real TiDB Cloud Starter verification remains **pending** staging evaluation; do not migrate engines or weaken TLS to work around these):
-  1. `scripts/migrate.js` uses `GET_LOCK` / `RELEASE_LOCK`. TiDB documents these as cluster-wide advisory locks with a 1–3600 second timeout range (with `0` clamped to `1s` and `-1` to `3600s`) and no automatic deadlock detection; validate migration lock behavior on TiDB Cloud Starter before production use.
-  2. `backend/src/services/contactOutbox.js` uses MySQL 8.0+ `FOR UPDATE OF o SKIP LOCKED` across a `JOIN`.
-  3. `backend/src/controllers/propertyController.js` uses MySQL 8.0.19+ `INSERT ... VALUES (...) AS incoming ON DUPLICATE KEY UPDATE`.
-  4. Migrations `005`, `006`, `008`, and `012` use MySQL 8.0+ `CHECK` constraints (`JSON_TYPE(amenities) = 'ARRAY'`, `CHAR_LENGTH(TRIM(...))`, `display_order < 8`, `bytes BETWEEN 1 AND 4194304`).
-- If TiDB Cloud Starter is evaluated, validate all 12 migrations and those exact SQL queries in an isolated staging cluster before considering deployment.
+- **Verified compatible targets**:
+  - **MySQL 8.4** with TLS (`DB_TLS=true`), DNS hostname matching certificate SAN (`DB_HOST`), and separate migration and runtime accounts.
+  - **TiDB Cloud Starter** (`v8.5.3-serverless`, TLSv1.3 verified) with a `$0` monthly spending cap and the following verified adjustments applied:
+    1. Bounded safe-integer `LIMIT` / `OFFSET` formatting (`backend/src/utils/pagination.js`) replaces prepared-statement `LIMIT ? OFFSET ?` parameters that TiDB rejects with `ER_WRONG_ARGUMENTS` (`1210`), while all user search/filter parameters remain bound.
+    2. Parameterized `ON DUPLICATE KEY UPDATE` (`propertyController.js`) replaces `VALUES (...) AS incoming`.
+    3. Candidate lookup plus primary-key compare-and-swap with unique `lock_token` (`contactOutbox.js`) replaces `FOR UPDATE OF o SKIP LOCKED`.
+    4. `DB_CONNECT_TIMEOUT_MS` (default `15000`, bounds `1000`–`30000`) accommodates serverless wakeups alongside pool keep-alive.
+    5. Enable `SET GLOBAL tidb_enable_check_constraint = ON` **before** running `npm run migrate` on a fresh TiDB database so all `CHECK` constraints (`002`, `005`, `006`, `008`, `012`) are enforced (`ER_CHECK_CONSTRAINT_VIOLATED`) rather than skipped with warning `1105`.
+- Keep separate accounts on `rentnest_db`: migrator (`rentnest_db.*` DDL/DML), least-privilege runtime (`DB_USER`, table-scoped grants excluding `schema_migrations`, `DROP`, and `UPDATE`/`DELETE` on `contact_submissions`), and optional support CLI (`SELECT, UPDATE` on `contact_submissions` and `contact_email_outbox` only). Keep staging (`rentnest_staging`) isolated from production (`rentnest_db`).
 
 ### Image storage, email, and bot protection
 
