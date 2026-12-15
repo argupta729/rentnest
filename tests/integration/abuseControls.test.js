@@ -110,6 +110,7 @@ test('distributed registrations share one persistent budget', async () => {
 });
 
 test('concurrent listing and inquiry writes cannot exceed account limits', async () => {
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('property', 'inquiry')");
     async function auth(role, host) {
         const email = randomUUID() + '@rentnest.example';
         const ip = `192.0.2.${host}`;
