@@ -50,12 +50,12 @@ The worker prints a sanitized JSON summary. It claims eligible rows atomically v
 
 ### Scheduled GitHub Actions workers
 
-For free-tier deployments without platform cron jobs, two least-privilege GitHub Actions workflows run from the default branch (`master`) with `concurrency` (`cancel-in-progress: false`), `timeout-minutes: 5`, and `npm ci --omit=dev --ignore-scripts`:
+For free-tier deployments without platform cron jobs, two least-privilege GitHub Actions workflows run from the default branch (`master`) with `concurrency` (`cancel-in-progress: false`), `timeout-minutes: 5`, and `npm ci --omit=dev --ignore-scripts`. Both workflows remain disabled by an explicit repository variable guard (`vars.PRODUCTION_WORKERS_ENABLED == 'true'`) until all 10 repository secrets are configured and production execution is intentionally enabled:
 
 - `.github/workflows/mail-worker.yml`: runs `npm run mail:process` every ~15 minutes (`*/15 * * * *`) and via manual `workflow_dispatch`. Requires repository secrets `WORKER_JWT_SECRET` (an isolated 32+ byte worker secret separate from Render's session `JWT_SECRET`), `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `BREVO_API_KEY`, `CONTACT_RECIPIENT_EMAIL`, and `MAIL_FROM`.
 - `.github/workflows/image-cleanup-worker.yml`: runs `npm run images:clean` every ~6 hours (`0 */6 * * *`) and via manual `workflow_dispatch`. Requires `WORKER_JWT_SECRET`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `IMAGE_S3_ENDPOINT`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY` (`IMAGE_S3_BUCKET=rentnest-photos`, `IMAGE_S3_REGION=ap-northeast-1`).
 
-GitHub Actions `cron` triggers are subject to queue jitter/delays and automatically pause after 60 days of repository inactivity; use `workflow_dispatch` or private operator runs if immediate processing is needed.
+GitHub Actions `cron` triggers are subject to queue jitter/delays and automatically pause after 60 days of repository inactivity; use `workflow_dispatch` (after enabling `PRODUCTION_WORKERS_ENABLED=true`) or private operator runs if immediate processing is needed.
 
 ### Email configuration
 

@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   clean-images:
-    if: github.repository == 'argupta729/rentnest' && github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: >-
+      github.repository == 'argupta729/rentnest' &&
+      github.ref == 'refs/heads/master' &&
+      vars.PRODUCTION_WORKERS_ENABLED == 'true' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
