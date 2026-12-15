@@ -64,8 +64,8 @@ Before any public release:
 ### Database: Native MySQL 8.4 vs. TiDB Cloud Starter
 
 - **Verified compatible target**: Independently hosted **MySQL 8.4** with TLS (`DB_TLS=true`), DNS hostname matching certificate SAN (`DB_HOST`), and separate migration and runtime accounts.
-- **TiDB Cloud Starter compatibility blockers** (do not migrate engines or weaken TLS to work around these):
-  1. `scripts/migrate.js` uses `GET_LOCK` / `RELEASE_LOCK`, which are not distributed advisory locks in TiDB.
+- **TiDB Cloud Starter compatibility considerations** (real TiDB Cloud Starter verification remains **pending** staging evaluation; do not migrate engines or weaken TLS to work around these):
+  1. `scripts/migrate.js` uses `GET_LOCK` / `RELEASE_LOCK`. TiDB documents these as cluster-wide advisory locks with a 1–3600 second timeout range (with `0` clamped to `1s` and `-1` to `3600s`) and no automatic deadlock detection; validate migration lock behavior on TiDB Cloud Starter before production use.
   2. `backend/src/services/contactOutbox.js` uses MySQL 8.0+ `FOR UPDATE OF o SKIP LOCKED` across a `JOIN`.
   3. `backend/src/controllers/propertyController.js` uses MySQL 8.0.19+ `INSERT ... VALUES (...) AS incoming ON DUPLICATE KEY UPDATE`.
   4. Migrations `005`, `006`, `008`, and `012` use MySQL 8.0+ `CHECK` constraints (`JSON_TYPE(amenities) = 'ARRAY'`, `CHAR_LENGTH(TRIM(...))`, `display_order < 8`, `bytes BETWEEN 1 AND 4194304`).
@@ -73,7 +73,7 @@ Before any public release:
 
 ### Image storage, email, and bot protection
 
-- **Image storage (Supabase private S3-compatible storage)**: Set `IMAGE_STORAGE_DRIVER=s3`, `IMAGE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, private `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY`. Leave `IMAGE_UPLOAD_ENABLED=false` until bucket privacy, 7-day free-tier pause behavior, and spending caps are verified.
+- **Image storage (Supabase private S3-compatible storage)**: Set `IMAGE_STORAGE_DRIVER=s3`, `IMAGE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, private `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY`. Base-path S3 endpoints are supported in `imageStorage.js` and verified with mocked requests; live Supabase staging verification remains **pending**. Leave `IMAGE_UPLOAD_ENABLED=false` until bucket privacy, 7-day free-tier pause behavior, and spending caps are verified.
 - **Email (Brevo HTTPS transport)**: Set `MAIL_TRANSPORT=brevo`, `BREVO_API_KEY`, `MAIL_FROM`, `CONTACT_RECIPIENT_EMAIL`, and `MAIL_ENABLED=true` only after verifying Brevo sender authentication and free-tier daily cap (`300/day` provider limit vs `DAILY_EMAIL_LIMIT=30` app cap).
 - **Bot protection (Cloudflare Turnstile)**: Production requires `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` whenever `REGISTRATION_ENABLED=true` or `CONTACT_ENABLED=true`.
 
