@@ -249,6 +249,11 @@ test('catalogue combines rent, bedroom and furnishing filters and sorts real pri
     const edited = (await request(item)).data.property;
     assert.deepEqual(edited.amenities, ['Balcony', 'Lift']);
     assert.equal(edited.furnishing, null);
+    assert.equal((await request(item, { method: 'PUT', session: owner, body: { ...listing, furnishing: 'Semi-furnished' } })).status, 204);
+    assert.equal((await request(item, { method: 'PUT', session: owner, body: { ...listing, amenities: ['Parking'] } })).status, 204);
+    const partial = (await request(item)).data.property;
+    assert.equal(partial.furnishing, 'Semi-furnished');
+    assert.deepEqual(partial.amenities, ['Parking']);
 });
 
 test('inquiries can be sent and replied to only by the tenant and listing owner', async () => {

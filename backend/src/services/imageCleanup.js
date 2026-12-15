@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { storage } = require('./imageStorage');
 const transaction = require('./transaction');
 const { reserve } = require('./quotas');
+const { boundedInt } = require('../utils/pagination');
 
 async function cleanKey(key) {
     const [[row]] = await pool.execute(`
@@ -20,7 +21,8 @@ async function cleanKey(key) {
 }
 
 async function cleanDue(limit = 50) {
-    const [rows] = await pool.execute('SELECT storage_key FROM property_image_cleanup WHERE delete_after <= NOW() ORDER BY delete_after LIMIT ?', [limit]);
+    const safeLimit = boundedInt(limit, 1, 250, 'Cleanup limit');
+    const [rows] = await pool.execute(`SELECT storage_key FROM property_image_cleanup WHERE delete_after <= NOW() ORDER BY delete_after LIMIT ${safeLimit}`);
     let removed = 0;
     let errors = 0;
     for (const row of rows) {

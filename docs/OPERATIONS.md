@@ -46,7 +46,7 @@ Schedule the outbox worker to process new submissions and due retries. The publi
 npm run mail:process
 ```
 
-The worker prints a sanitized JSON summary. Each attempted delivery or retry consumes one application-wide UTC-day reservation. It records the start before network I/O and stops automatic retries if a send may already have been accepted. A stale claim that never started delivery can be reclaimed. Run one scheduled worker at a time to minimize database contention.
+The worker prints a sanitized JSON summary. It claims eligible rows atomically via primary-key compare-and-swap with a unique `lock_token` (compatible with both MySQL 8.4 and TiDB Cloud Starter) and records `DELIVERY_STARTED` before network I/O. Each attempted delivery or retry consumes one application-wide UTC-day reservation. Automatic retries stop if a send may already have been accepted (`DELIVERY_AMBIGUOUS`), while a stale claim that never started delivery can be reclaimed. Run one scheduled worker at a time to minimize database contention.
 
 ### Email configuration
 

@@ -18,4 +18,15 @@ function pageOffset(page) {
     return (page - 1) * perPage;
 }
 
-module.exports = { positiveId, pageNumber, pageResult, pageOffset, perPage };
+function boundedInt(value, min, max, label = 'Pagination value') {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+        throw new RangeError(`${label} must be an integer between ${min} and ${max}.`);
+    }
+    return value;
+}
+
+function limitOffset(limit, offset = 0) {
+    return `LIMIT ${boundedInt(limit, 1, 1000, 'Limit')} OFFSET ${boundedInt(offset, 0, 120000, 'Offset')}`;
+}
+
+module.exports = { positiveId, pageNumber, pageResult, pageOffset, perPage, boundedInt, limitOffset };
