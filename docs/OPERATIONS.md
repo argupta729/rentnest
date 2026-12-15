@@ -40,7 +40,7 @@ npm run support -- retry-mail 123
 
 ### Processing pending email notifications
 
-Schedule the outbox worker to process new submissions and due retries. The public request commits both records and returns immediately with a receipt. It never calls the email provider:
+Schedule the outbox worker to process new submissions and due retries. The public request commits both records and returns `201` / `200` with `{ received: true }` (omitting sequential database IDs from public responses while preserving them internally for MySQL, the support CLI, and notification emails). It never calls the email provider:
 
 ```sh
 npm run mail:process
