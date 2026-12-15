@@ -49,6 +49,12 @@ function restoreMailEnv() {
     }
 }
 
+async function submissionIdByKey(requestKey) {
+    const [[row]] = await pool.execute('SELECT id FROM contact_submissions WHERE request_key = ?', [requestKey.toLowerCase()]);
+    assert.ok(row?.id);
+    return row.id;
+}
+
 async function postContact(body, idempotencyKey = randomUUID()) {
     const response = await fetch(url + '/contact', {
         method: 'POST',
@@ -60,11 +66,12 @@ async function postContact(body, idempotencyKey = randomUUID()) {
         body: JSON.stringify(body),
     });
     const data = response.headers.get('content-type')?.includes('json') ? await response.json() : null;
-    return { status: response.status, data };
+    return { status: response.status, data, idempotencyKey };
 }
 
 before(async () => {
     await migrate();
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('contact', 'email')");
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     url = 'http://127.0.0.1:' + server.address().port + '/api';
@@ -78,6 +85,7 @@ after(async () => {
         if (createdEmails.length) {
             await pool.query('DELETE FROM contact_submissions WHERE email IN (?)', [createdEmails]);
         }
+        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('contact', 'email')");
     } finally {
         await pool.end();
     }
@@ -114,10 +122,11 @@ test('contact submission queues and dispatches email with correct recipient, Rep
     const key = randomUUID();
     const res = await postContact(payload, key);
     assert.equal(res.status, 201);
-    assert.equal(res.data.received, true);
-    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
+    assert.deepEqual(res.data, { received: true });
+    assert.equal(res.data.id, undefined);
+    const submissionId = await submissionIdByKey(key);
     assert.equal(sentMessages.length, 0, 'HTTP submission must not dispatch mail');
-    assert.equal((await processDueOutbox({ submissionId: res.data.id })).sent, 1);
+    assert.equal((await processDueOutbox({ submissionId })).sent, 1);
     const rawJson = JSON.stringify(res.data);
     assert.ok(!rawJson.includes(testRecipient));
     assert.ok(!rawJson.includes('smtp-secret-user'));
@@ -129,7 +138,7 @@ test('contact submission queues and dispatches email with correct recipient, Rep
     assert.equal(mail.to, testRecipient);
     assert.equal(mail.from, testFrom);
     assert.deepEqual(mail.replyTo, { name: 'Alex <Visitor>', address: senderEmail });
-    assert.ok(mail.subject.includes('#' + res.data.id));
+    assert.ok(mail.subject.includes('#' + submissionId));
     assert.ok(mail.text.includes(senderEmail));
     assert.ok(mail.text.includes('Listing'));
     assert.ok(!mail.html.includes('<script>'));
@@ -138,7 +147,7 @@ test('contact submission queues and dispatches email with correct recipient, Rep
 
     const [[outbox]] = await pool.execute(
         'SELECT status, attempt_count, sent_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
-        [res.data.id]
+        [submissionId]
     );
     assert.equal(outbox.status, 'sent');
     assert.equal(outbox.attempt_count, 1);
@@ -148,8 +157,8 @@ test('contact submission queues and dispatches email with correct recipient, Rep
     // Identical retry must not duplicate submission or email
     const retry = await postContact(payload, key);
     assert.equal(retry.status, 200);
-    assert.equal(retry.data.id, res.data.id);
-    assert.equal((await processDueOutbox({ submissionId: res.data.id })).processed, 0);
+    assert.deepEqual(retry.data, { received: true });
+    assert.equal((await processDueOutbox({ submissionId })).processed, 0);
     assert.equal(sentMessages.length, 1);
 });
 
@@ -180,7 +189,8 @@ test('disabled email configuration stores submission without sending and leaves 
         message: 'Testing that disabled mail still stores the message cleanly.',
     });
     assert.equal(res.status, 201);
-    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
+    assert.deepEqual(res.data, { received: true });
+    const submissionId = await submissionIdByKey(res.idempotencyKey);
     assert.equal(called, 0);
 
     const workerResult = await processDueOutbox();
@@ -189,7 +199,7 @@ test('disabled email configuration stores submission without sending and leaves 
 
     const [[outbox]] = await pool.execute(
         'SELECT status, attempt_count FROM contact_email_outbox WHERE submission_id = ?',
-        [res.data.id]
+        [submissionId]
     );
     assert.equal(outbox.status, 'pending');
     assert.equal(outbox.attempt_count, 0);
@@ -228,14 +238,15 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
         message: 'This submission encounters an initial SMTP timeout and should recover.',
     });
     assert.equal(res.status, 201);
-    assert.deepEqual(Object.keys(res.data).sort(), ['id', 'received']);
+    assert.deepEqual(res.data, { received: true });
+    const submissionId = await submissionIdByKey(res.idempotencyKey);
     assert.ok(!JSON.stringify(res.data).includes('ETIMEDOUT'));
     assert.ok(!JSON.stringify(res.data).includes('secret-host'));
 
-    assert.equal((await processDueOutbox({ submissionId: res.data.id })).retried, 1);
+    assert.equal((await processDueOutbox({ submissionId })).retried, 1);
     const [[afterFirstFail]] = await pool.execute(
         'SELECT status, attempt_count, next_attempt_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
-        [res.data.id]
+        [submissionId]
     );
     assert.equal(afterFirstFail.status, 'pending');
     assert.equal(afterFirstFail.attempt_count, 1);
@@ -249,15 +260,15 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
     // Make due immediately and recover on retry
     await pool.execute(
         'UPDATE contact_email_outbox SET next_attempt_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE submission_id = ?',
-        [res.data.id]
+        [submissionId]
     );
     fail = false;
-    const summary = await processDueOutbox({ submissionId: res.data.id });
+    const summary = await processDueOutbox({ submissionId });
     assert.ok(summary.sent >= 1);
 
     const [[recovered]] = await pool.execute(
         'SELECT status, attempt_count, sent_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
-        [res.data.id]
+        [submissionId]
     );
     assert.equal(recovered.status, 'sent');
     assert.equal(recovered.attempt_count, 2);
@@ -276,15 +287,16 @@ test('SMTP failures schedule exponential backoff retries, recover on retry, and 
         message: 'Testing bounded retry exhaustion after max attempts.',
     });
     assert.equal(ex.status, 201);
+    const exId = await submissionIdByKey(ex.idempotencyKey);
     await pool.execute(
         'UPDATE contact_email_outbox SET attempt_count = max_attempts - 1, next_attempt_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE submission_id = ?',
-        [ex.data.id]
+        [exId]
     );
-    const exhaustedRun = await processDueOutbox({ submissionId: ex.data.id });
+    const exhaustedRun = await processDueOutbox({ submissionId: exId });
     assert.ok(exhaustedRun.failed >= 1);
     const [[failedRow]] = await pool.execute(
         'SELECT status, attempt_count, next_attempt_at, last_error_code FROM contact_email_outbox WHERE submission_id = ?',
-        [ex.data.id]
+        [exId]
     );
     assert.equal(failedRow.status, 'failed');
     assert.equal(failedRow.attempt_count, 5);
@@ -306,6 +318,7 @@ test('concurrent workers cannot claim the same outbox item and legacy rows are n
         message: 'Testing SKIP LOCKED concurrent worker claiming.',
     });
     assert.equal(res.status, 201);
+    const submissionId = await submissionIdByKey(res.idempotencyKey);
 
     // Insert a legacy contact_submissions row with NO outbox record
     await pool.execute(
@@ -314,8 +327,8 @@ test('concurrent workers cannot claim the same outbox item and legacy rows are n
     );
 
     const [claimA, claimB] = await Promise.all([
-        claimDueOutbox({ limit: 1, submissionId: res.data.id }),
-        claimDueOutbox({ limit: 1, submissionId: res.data.id }),
+        claimDueOutbox({ limit: 1, submissionId }),
+        claimDueOutbox({ limit: 1, submissionId }),
     ]);
     assert.equal(claimA.length + claimB.length, 1);
 

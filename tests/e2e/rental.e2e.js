@@ -356,7 +356,10 @@ test('mobile contact retries a failed request and confirms actual persistence', 
         await page.getByRole('button', { name: 'Send message' }).click();
         await expect(page.getByRole('alert')).toContainText('Try again shortly.');
         await page.getByRole('button', { name: 'Send message' }).click();
-        await expect(page.getByRole('status')).toContainText('Your message has been saved.');
+        const contactStatus = page.getByRole('status');
+        await expect(contactStatus).toContainText('Message sent successfully!');
+        await expect(contactStatus).toContainText("Thank you for reaching out to RentNest. We've received your message and will get back to you as soon as possible.");
+        await expect(contactStatus).not.toContainText(/reference/i);
         await checkAccessibility(page);
         const pool = require('../../backend/src/config/db');
         const [[stored]] = await pool.execute('SELECT status FROM contact_submissions WHERE email = ?', [email]);

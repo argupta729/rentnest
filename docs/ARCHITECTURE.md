@@ -142,7 +142,7 @@ Contact Us submissions are distinct from tenant-to-owner rental inquiries (`/api
 
 1. `POST /api/contact` validates the configured `Origin`, IP rate limit, UUIDv4 `Idempotency-Key`, honeypot field, and single-line/body constraints (blocking CR/LF and ASCII control characters).
 2. Within a single database transaction, the backend inserts the submission into `contact_submissions` and a matching `'pending'` row into `contact_email_outbox` (`submission_id` unique foreign key).
-3. Duplicate retries with the same `Idempotency-Key` and payload hash return `200` with the existing submission reference without creating duplicate outbox records or duplicate emails.
+3. Duplicate retries with the same `Idempotency-Key` and payload hash return `200` (`{ received: true }`) without exposing sequential database IDs or creating duplicate outbox records or duplicate emails. Internal submission references remain in MySQL, the support CLI, and notification emails.
 4. The scheduled worker claims due rows with `FOR UPDATE OF o SKIP LOCKED` and a unique `lock_token`. Public requests never call an email provider.
 5. Before every provider request, the worker reserves an application-wide attempt and records the start. Accepted deliveries transition to `'sent'`. Definite transient failures use exponential backoff and stop by the fifth attempt. Unknown outcomes enter a terminal state for operator reconciliation.
 6. Provider errors and recipient addresses stay on the server. An interrupted worker recovers unstarted claims, and previously started ambiguous deliveries require operator review.

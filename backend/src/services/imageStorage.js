@@ -12,23 +12,51 @@ function pathFor(key) {
     return path.join(directory, key);
 }
 
-function s3Storage() {
-    const endpoint = URL.parse(process.env.IMAGE_S3_ENDPOINT || '');
-    const bucket = process.env.IMAGE_S3_BUCKET;
-    const accessKeyId = process.env.IMAGE_S3_ACCESS_KEY_ID;
-    const secretAccessKey = process.env.IMAGE_S3_SECRET_ACCESS_KEY;
-    const region = process.env.IMAGE_S3_REGION;
+function validS3BasePath(pathname) {
+    if (pathname === '/') return '';
+    if (pathname.includes('//') || pathname.includes('\\')) return null;
+    const trimmed = pathname.replace(/\/+$/, '');
+    const segments = trimmed.split('/').filter(Boolean);
+    if (!segments.length || segments.some(seg => seg === '.' || seg === '..' || !/^[a-z0-9._-]+$/i.test(seg))) {
+        return null;
+    }
+    return '/' + segments.join('/');
+}
+
+function createS3Storage({
+    endpointValue = process.env.IMAGE_S3_ENDPOINT || '',
+    bucket = process.env.IMAGE_S3_BUCKET,
+    accessKeyId = process.env.IMAGE_S3_ACCESS_KEY_ID,
+    secretAccessKey = process.env.IMAGE_S3_SECRET_ACCESS_KEY,
+    region = process.env.IMAGE_S3_REGION,
+    fetchImpl,
+} = {}) {
+    const endpoint = URL.parse(endpointValue);
+    const rawPath = typeof endpointValue === 'string' ? endpointValue.replace(/^https:\/\/[^/?#]+/i, '') : '';
+    const hasTraversal = /(?:^|\/)\.{1,2}(?:\/|$)|\\/.test(rawPath);
+    const basePath = endpoint && !hasTraversal ? validS3BasePath(endpoint.pathname) : null;
     if (!endpoint || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
-        endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
+        basePath === null || endpoint.search || endpoint.hash ||
         !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket || '') || !accessKeyId || !secretAccessKey || !region) {
         throw new Error('Configure the private S3-compatible image bucket.');
     }
     const client = new AwsClient({ accessKeyId, secretAccessKey, region, service: 's3', retries: 0 });
     async function request(key, method, body, maxBytes) {
         if (!keyPattern.test(key)) throw new Error('Invalid image storage key.');
-        const response = await client.fetch(new URL(`/${bucket}/rentnest/${key}`, endpoint), {
-            method, body, redirect: 'error', signal: AbortSignal.timeout(10000),
+        const target = new URL(endpoint.origin);
+        target.pathname = `${basePath}/${bucket}/rentnest/${key}`;
+        const signed = await client.sign(target, {
+            method,
+            body,
             headers: method === 'PUT' ? { 'Content-Type': 'image/webp' } : undefined,
+        });
+        const fetcher = fetchImpl || fetch;
+        const response = await fetcher(signed.url, {
+            method: signed.method,
+            headers: signed.headers,
+            body,
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000),
         });
         if (response.status === 404 && method !== 'PUT') {
             await response.body?.cancel();
@@ -72,5 +100,6 @@ const local = {
 
 module.exports = {
     keyPattern, enabled: driver !== 'disabled',
-    storage: driver === 's3' ? s3Storage() : driver === 'local' ? local : null,
+    createS3Storage,
+    storage: driver === 's3' ? createS3Storage() : driver === 'local' ? local : null,
 };

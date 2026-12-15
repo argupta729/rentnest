@@ -131,6 +131,17 @@ test('security headers and SQL-injection-like catalogue queries behave safely', 
     assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.match(res.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
     assert.ok(res.headers.get('x-request-id'));
+
+    const nulLogin = await fetch(apiUrl + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify({ email: 'bad\0@rentnest.example', password: 'LongEnoughPassword123' }),
+    });
+    assert.equal(nulLogin.status, 400);
+
+    assert.equal((await fetch(apiUrl + '/properties?page=10001')).status, 400);
+    assert.equal((await fetch(apiUrl + '/properties?bedrooms=31')).status, 400);
+    assert.equal((await fetch(apiUrl + '/properties?min_rent=0')).status, 400);
 });
 
 test('production frontend bundle contains no source maps or sensitive configuration values', () => {

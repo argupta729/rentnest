@@ -13,7 +13,7 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node database/seeds/seed.js",
     "start": "node backend/src/server.js",
-    "test": "node --test --test-concurrency=1 tests/integration/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/unit/*.test.js tests/integration/*.test.js",
     "test:e2e": "playwright test",
     "dev": "node scripts/dev.js",
     "setup": "npm run env && npm run db:up && npm run migrate && npm run seed",

@@ -77,6 +77,7 @@ async function account(name, role) {
 
 before(async () => {
     await migrate();
+    await pool.query('DELETE FROM resource_quotas');
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     url = 'http://127.0.0.1:' + server.address().port + '/api';
@@ -91,6 +92,7 @@ after(async () => {
         }
     } finally {
         await pool.execute('DELETE FROM contact_submissions WHERE email = ?', [email('support')]);
+        await pool.query('DELETE FROM resource_quotas');
         await pool.end();
         rmSync(process.env.IMAGE_STORAGE_DIR, { recursive: true, force: true });
     }
@@ -329,9 +331,10 @@ test('contact persists once, retries the same request and rejects idempotency co
     const key = randomUUID();
     const saved = await contact(support, key);
     assert.equal(saved.status, 201);
+    assert.deepEqual(saved.data, { received: true });
     const duplicate = await contact(support, key);
     assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.data.id, saved.data.id);
+    assert.deepEqual(duplicate.data, { received: true });
     assert.equal((await contact({ ...support, subject: 'Another subject' }, key)).status, 409);
     const [rows] = await pool.execute('SELECT sender_name, status, message FROM contact_submissions WHERE email = ?', [support.email]);
     assert.deepEqual(rows, [{ sender_name: support.name, status: 'open', message: support.message }]);

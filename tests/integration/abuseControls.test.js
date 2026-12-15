@@ -32,16 +32,21 @@ async function post(path, ip, body, extraHeaders = {}) {
 
 async function contact() {
     const email = randomUUID() + '@rentnest.example';
+    const key = randomUUID();
     senders.push(email);
     const response = await post('/contact', '192.0.2.15', {
         name: 'Synthetic visitor', email, category: 'other', subject: 'Audit fixture', message: 'Synthetic support message.',
-    }, { 'Idempotency-Key': randomUUID() });
+    }, { 'Idempotency-Key': key });
     assert.equal(response.status, 201);
-    return (await response.json()).id;
+    const data = await response.json();
+    assert.deepEqual(data, { received: true });
+    const [[row]] = await pool.execute('SELECT id FROM contact_submissions WHERE request_key = ?', [key]);
+    return row.id;
 }
 
 before(async () => {
     await migrate();
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry', 'contact')");
     app.set('trust proxy', 'loopback');
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -57,7 +62,7 @@ after(async () => {
             await pool.query('DELETE FROM property_image_cleanup WHERE storage_key IN (?)', [objects]);
             await pool.query('DELETE FROM managed_image_objects WHERE storage_key IN (?)', [objects]);
         }
-        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry')");
+        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry', 'contact')");
         await pool.query('DELETE p FROM properties p JOIN users u ON p.owner_id = u.id WHERE u.email IN (?)', [accounts]);
         await pool.query('DELETE FROM users WHERE email IN (?)', [accounts]);
     } finally { await pool.end(); }
@@ -106,6 +111,7 @@ test('distributed registrations share one persistent budget', async () => {
 });
 
 test('concurrent listing and inquiry writes cannot exceed account limits', async () => {
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('property', 'inquiry')");
     async function auth(role, host) {
         const email = randomUUID() + '@rentnest.example';
         const ip = `192.0.2.${host}`;

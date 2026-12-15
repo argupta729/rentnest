@@ -29,5 +29,5 @@ exports.submit = async (req, res) => {
     if (persisted.conflict) {
         return res.status(409).json({ message: 'Start a new request before sending a different message.' });
     }
-    return res.status(persisted.created ? 201 : 200).json({ id: persisted.id, received: true });
+    return res.status(persisted.created ? 201 : 200).json({ received: true });
 };
