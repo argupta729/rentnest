@@ -329,9 +329,10 @@ test('contact persists once, retries the same request and rejects idempotency co
     const key = randomUUID();
     const saved = await contact(support, key);
     assert.equal(saved.status, 201);
+    assert.deepEqual(saved.data, { received: true });
     const duplicate = await contact(support, key);
     assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.data.id, saved.data.id);
+    assert.deepEqual(duplicate.data, { received: true });
     assert.equal((await contact({ ...support, subject: 'Another subject' }, key)).status, 409);
     const [rows] = await pool.execute('SELECT sender_name, status, message FROM contact_submissions WHERE email = ?', [support.email]);
     assert.deepEqual(rows, [{ sender_name: support.name, status: 'open', message: support.message }]);

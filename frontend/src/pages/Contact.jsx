@@ -21,7 +21,7 @@ export default function Contact() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [errors, setErrors] = useState({})
-  const [reference, setReference] = useState(null)
+  const [submitted, setSubmitted] = useState(false)
 
   async function submit(event) {
     event.preventDefault()
@@ -34,8 +34,8 @@ export default function Contact() {
     setErrors({})
     setBusy(true)
     try {
-      const saved = await api('/contact', { method: 'POST', body: { ...body, challengeToken: token }, idempotencyKey: request.current.key })
-      setReference(saved.id)
+      await api('/contact', { method: 'POST', body: { ...body, challengeToken: token }, idempotencyKey: request.current.key })
+      setSubmitted(true)
     } catch (failure) {
       setError(failure.message)
       setErrors(failure.fields || {})
@@ -66,10 +66,11 @@ export default function Contact() {
       {config.error && <Failure message={config.error} retry={config.reload} />}
       {!config.data && !config.error && <Loading>Checking support availability…</Loading>}
       {config.data && !config.data.contactEnabled && <p role="status">The contact form is temporarily paused.</p>}
-      {reference ? <div role="status" className="notice success">
-        <p>Your message has been saved. Support reference: {reference}. Our support team can review it using this reference.</p>
+      {submitted ? <div role="status" className="notice success">
+        <p><strong>Message sent successfully!</strong></p>
+        <p>Thank you for reaching out to RentNest. We&apos;ve received your message and will get back to you as soon as possible.</p>
         <button type="button" className="button button-outline" onClick={() => {
-          setReference(null)
+          setSubmitted(false)
           request.current = null
         }}>Send another message</button>
       </div> : config.data?.contactEnabled && <form className="stack-form" onSubmit={submit} aria-busy={busy}>
