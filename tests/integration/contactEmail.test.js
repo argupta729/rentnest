@@ -71,6 +71,7 @@ async function postContact(body, idempotencyKey = randomUUID()) {
 
 before(async () => {
     await migrate();
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('contact', 'email')");
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     url = 'http://127.0.0.1:' + server.address().port + '/api';
@@ -84,6 +85,7 @@ after(async () => {
         if (createdEmails.length) {
             await pool.query('DELETE FROM contact_submissions WHERE email IN (?)', [createdEmails]);
         }
+        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('contact', 'email')");
     } finally {
         await pool.end();
     }

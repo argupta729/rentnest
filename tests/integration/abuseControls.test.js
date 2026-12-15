@@ -46,6 +46,7 @@ async function contact() {
 
 before(async () => {
     await migrate();
+    await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry', 'contact')");
     app.set('trust proxy', 'loopback');
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -61,7 +62,7 @@ after(async () => {
             await pool.query('DELETE FROM property_image_cleanup WHERE storage_key IN (?)', [objects]);
             await pool.query('DELETE FROM managed_image_objects WHERE storage_key IN (?)', [objects]);
         }
-        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry')");
+        await pool.query("DELETE FROM resource_quotas WHERE resource IN ('registration', 'upload_bytes', 'email', 'property', 'inquiry', 'contact')");
         await pool.query('DELETE p FROM properties p JOIN users u ON p.owner_id = u.id WHERE u.email IN (?)', [accounts]);
         await pool.query('DELETE FROM users WHERE email IN (?)', [accounts]);
     } finally { await pool.end(); }

@@ -77,6 +77,7 @@ async function account(name, role) {
 
 before(async () => {
     await migrate();
+    await pool.query('DELETE FROM resource_quotas');
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     url = 'http://127.0.0.1:' + server.address().port + '/api';
@@ -91,6 +92,7 @@ after(async () => {
         }
     } finally {
         await pool.execute('DELETE FROM contact_submissions WHERE email = ?', [email('support')]);
+        await pool.query('DELETE FROM resource_quotas');
         await pool.end();
         rmSync(process.env.IMAGE_STORAGE_DIR, { recursive: true, force: true });
     }
