@@ -26,7 +26,7 @@ Configure these values in your secret manager or host environment (never commit 
 ## Build and startup
 
 ```sh
-npm ci --ignore-scripts
+npm ci --include=dev --ignore-scripts
 npm run build
 npm run migrate
 npm start
@@ -55,11 +55,11 @@ Before any public release:
 
 ### Application host: Render (Web Service)
 
-- **Build command**: `npm ci --ignore-scripts && npm run build`
+- **Build command**: `npm ci --include=dev --ignore-scripts && npm run build` (`--include=dev` ensures `vite` is installed even when `NODE_ENV=production` is set during build)
 - **Start command**: `npm start`
 - **Network binding**: `HOST=0.0.0.0`, `PORT=10000` (or the platform-injected `PORT`), `TRUST_PROXY_HOPS=1`
-- **Origin & domain**: Use Render's HTTPS origin (`https://<service>.onrender.com`) initially for `APP_ORIGIN` and Turnstile hostname verification; `runs-on.dev` custom DNS can be added later by updating `APP_ORIGIN` and Turnstile hostnames together.
-- **Operational constraints**: Render free web services spin down after inactivity (cold starts affect the first request). Free Render instances do not include free cron jobs, so `npm run mail:process` and `npm run images:clean` require an approved external scheduler or private operator execution; queued outbox items and `resource_quotas` persist in MySQL across restarts, while per-process `express-rate-limit` counters reset on sleep/restart.
+- **Origin & domain**: Use Render's HTTPS origin (`https://rentnest-myhc.onrender.com` or your service `.onrender.com` domain) for `APP_ORIGIN` and Turnstile hostname verification; custom DNS can be added later by updating `APP_ORIGIN` and Turnstile hostnames together.
+- **Operational constraints**: Render free web services spin down after inactivity (cold starts affect the first request). Free Render instances do not include free cron jobs, so `npm run mail:process` and `npm run images:clean` run via the zero-cost GitHub Actions workflows (`.github/workflows/mail-worker.yml` and `.github/workflows/image-cleanup-worker.yml`) or private operator execution; queued outbox items and `resource_quotas` persist in TiDB/MySQL across restarts, while per-process `express-rate-limit` counters reset on sleep/restart.
 
 ### Database: Native MySQL 8.4 and TiDB Cloud Starter
 
@@ -75,7 +75,7 @@ Before any public release:
 
 ### Image storage, email, and bot protection
 
-- **Image storage (Supabase private S3-compatible storage)**: Set `IMAGE_STORAGE_DRIVER=s3`, `IMAGE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, private `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY`. Base-path S3 endpoints are supported in `imageStorage.js` and verified with mocked requests; live Supabase staging verification remains **pending**. Leave `IMAGE_UPLOAD_ENABLED=false` until bucket privacy, 7-day free-tier pause behavior, and spending caps are verified.
+- **Image storage (Supabase private S3-compatible storage)**: Set `IMAGE_STORAGE_DRIVER=s3`, `IMAGE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, private `IMAGE_S3_BUCKET` (e.g. `rentnest-photos`), `IMAGE_S3_REGION` (e.g. `ap-northeast-1`), `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY`. Base-path S3 endpoints are supported in `imageStorage.js`. Keep bucket privacy enforced, monitor 7-day free-tier pause behavior, and verify spending caps.
 - **Email (Brevo HTTPS transport)**: Set `MAIL_TRANSPORT=brevo`, `BREVO_API_KEY`, `MAIL_FROM`, `CONTACT_RECIPIENT_EMAIL`, and `MAIL_ENABLED=true` only after verifying Brevo sender authentication and free-tier daily cap (`300/day` provider limit vs `DAILY_EMAIL_LIMIT=30` app cap).
 - **Bot protection (Cloudflare Turnstile)**: Production requires `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` whenever `REGISTRATION_ENABLED=true` or `CONTACT_ENABLED=true`.
 
