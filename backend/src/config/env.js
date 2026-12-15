@@ -25,6 +25,15 @@ function port(value, fallback) {
     return number;
 }
 
+function boundedInt(value, fallback, min, max, label) {
+    if (value === undefined || value === '') return fallback;
+    const number = Number(value);
+    if (!Number.isInteger(number) || number < min || number > max) {
+        throw new Error(`${label} must be an integer between ${min} and ${max}`);
+    }
+    return number;
+}
+
 const originValue = required('APP_ORIGIN');
 const origin = URL.parse(originValue);
 if (!origin || origin.origin !== originValue || !['http:', 'https:'].includes(origin.protocol) ||
@@ -45,6 +54,7 @@ const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
     throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5');
 }
+const connectTimeout = boundedInt(process.env.DB_CONNECT_TIMEOUT_MS, 15000, 1000, 30000, 'DB_CONNECT_TIMEOUT_MS');
 
 module.exports = {
     projectRoot,
@@ -60,6 +70,7 @@ module.exports = {
         user: required('DB_USER'),
         password: required('DB_PASSWORD'),
         database: required('DB_NAME'),
+        connectTimeout,
         ssl: databaseTLS ? {
             ca: process.env.DB_CA_FILE ? readFileSync(resolveProjectPath(process.env.DB_CA_FILE)) : undefined,
             rejectUnauthorized: true,

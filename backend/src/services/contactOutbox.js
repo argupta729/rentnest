@@ -5,6 +5,7 @@ const { maintenance } = require('../config/abuseConfig');
 const { readMailConfig } = require('../config/mailConfig');
 const { classifyMailError, sendContactNotification } = require('./mailService');
 const { reserve, QuotaExceeded } = require('./quotas');
+const { boundedInt } = require('../utils/pagination');
 
 function computeBackoffSeconds(attempts, base = 30) {
     return Math.min(Math.round(Math.max(1, base) * 2 ** Math.max(0, attempts - 1)), 3600);
@@ -35,24 +36,41 @@ async function persistContactSubmission({ requestKey, requestHash, values }) {
 }
 
 async function claimDueOutbox({ limit = 10, submissionId = null } = {}) {
-    const safeLimit = Math.max(1, Math.min(25, Math.trunc(Number(limit) || 10)));
+    const safeLimit = boundedInt(limit, 1, 25, 'Outbox claim limit');
     const lockToken = randomUUID();
-    return transaction(async db => {
-        const whereSubmission = submissionId ? 'AND o.submission_id = ? ' : '';
-        const [rows] = await db.execute(`
-            SELECT o.id, o.submission_id, o.attempt_count, o.max_attempts,
-                s.sender_name, s.email, s.subject, s.category, s.message, s.created_at
-            FROM contact_email_outbox o JOIN contact_submissions s ON s.id = o.submission_id
-            WHERE ((o.status = 'pending' AND o.next_attempt_at <= NOW()) OR
-                (o.status = 'processing' AND o.locked_at <= NOW() - INTERVAL 5 MINUTE
-                    AND NOT (o.last_error_code <=> 'DELIVERY_STARTED')))
-                AND o.attempt_count < o.max_attempts ${whereSubmission}
-            ORDER BY o.id LIMIT ? FOR UPDATE OF o SKIP LOCKED`, submissionId ? [submissionId, safeLimit] : [safeLimit]);
-        if (!rows.length) return [];
-        await db.query("UPDATE contact_email_outbox SET status = 'processing', locked_at = NOW(), lock_token = ? WHERE id IN (?)",
-            [lockToken, rows.map(row => row.id)]);
-        return rows.map(row => ({ ...row, lock_token: lockToken }));
-    });
+    const eligibility = `
+        ((status = 'pending' AND next_attempt_at <= NOW()) OR
+         (status = 'processing' AND locked_at <= NOW() - INTERVAL 5 MINUTE
+          AND NOT (last_error_code <=> 'DELIVERY_STARTED')))
+        AND attempt_count < max_attempts`;
+    const whereSubmission = submissionId ? 'AND submission_id = ? ' : '';
+    const candidateLimit = submissionId ? 1 : Math.min(100, safeLimit * 4);
+    const [candidates] = await pool.execute(
+        `SELECT id FROM contact_email_outbox WHERE ${eligibility} ${whereSubmission}ORDER BY id LIMIT ${candidateLimit}`,
+        submissionId ? [submissionId] : []
+    );
+    if (!candidates.length) return [];
+
+    let claimed = 0;
+    for (const candidate of candidates) {
+        if (claimed >= safeLimit) break;
+        const [result] = await pool.execute(
+            `UPDATE contact_email_outbox
+             SET status = 'processing', locked_at = NOW(), lock_token = ?
+             WHERE id = ? AND ${eligibility}`,
+            [lockToken, candidate.id]
+        );
+        if (result.affectedRows) claimed += 1;
+    }
+    if (!claimed) return [];
+
+    const [rows] = await pool.execute(`
+        SELECT o.id, o.submission_id, o.attempt_count, o.max_attempts, o.lock_token,
+            s.sender_name, s.email, s.subject, s.category, s.message, s.created_at
+        FROM contact_email_outbox o JOIN contact_submissions s ON s.id = o.submission_id
+        WHERE o.lock_token = ? AND o.status = 'processing'
+        ORDER BY o.id`, [lockToken]);
+    return rows;
 }
 
 async function finish(row, status, reason, delay, providerId = null) {

@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const transaction = require('../services/transaction');
 const { lockUser, reserve, QuotaExceeded } = require('../services/quotas');
 const { tenantInquiries } = require('../config/abuseConfig');
-const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../utils/pagination');
+const { positiveId, pageNumber, pageResult, pageOffset, perPage, limitOffset } = require('../utils/pagination');
 
 function message(value) {
     if (typeof value !== 'string') return null;
@@ -63,8 +63,8 @@ exports.list = async (req, res) => {
     const [rows] = await pool.execute(`
         SELECT i.id, i.property_id, p.title AS property_title, p.published, i.message, i.reply,
             i.replied_at, i.created_at${owner ? ', tenant.name AS tenant_name' : ''}
-        ${from} ORDER BY i.id DESC LIMIT ? OFFSET ?
-    `, [req.user.id, perPage, pageOffset(page)]);
+        ${from} ORDER BY i.id DESC ${limitOffset(perPage, pageOffset(page))}
+    `, [req.user.id]);
     res.json(pageResult(rows, total, page));
 };
 

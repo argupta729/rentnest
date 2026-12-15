@@ -332,6 +332,43 @@ test('concurrent workers cannot claim the same outbox item and legacy rows are n
     ]);
     assert.equal(claimA.length + claimB.length, 1);
 
+    await assert.rejects(() => claimDueOutbox({ limit: 0 }), RangeError);
+    await assert.rejects(() => claimDueOutbox({ limit: 26 }), RangeError);
+    await assert.rejects(() => claimDueOutbox({ limit: '1; DROP TABLE contact_email_outbox' }), RangeError);
+
+    // 4 concurrent workers draining 3 additional due submissions must send each item at most once
+    const batchEmails = [];
+    for (let i = 0; i < 3; i += 1) {
+        const em = `batch-${i}.${run}@rentnest.example`;
+        batchEmails.push(em);
+        createdEmails.push(em);
+        const created = await postContact({
+            name: `Batch ${i}`,
+            email: em,
+            subject: `Batch claim ${i}`,
+            category: 'feedback',
+            message: `Concurrent worker batch test message ${i}.`,
+        });
+        assert.equal(created.status, 201);
+    }
+    const batchIds = [];
+    for (const em of batchEmails) {
+        const [[row]] = await pool.execute('SELECT id FROM contact_submissions WHERE email = ?', [em]);
+        batchIds.push(row.id);
+    }
+    const [pendingBefore] = await pool.execute("SELECT submission_id FROM contact_email_outbox WHERE status = 'pending'");
+    const eligibleIds = pendingBefore.map(r => r.submission_id);
+    const [b1, b2, b3, b4] = await Promise.all([
+        claimDueOutbox({ limit: 1 }),
+        claimDueOutbox({ limit: 1 }),
+        claimDueOutbox({ limit: 1 }),
+        claimDueOutbox({ limit: 1 }),
+    ]);
+    const claimedIds = [...b1, ...b2, ...b3, ...b4].map(r => r.submission_id);
+    assert.equal(new Set(claimedIds).size, claimedIds.length);
+    assert.ok(claimedIds.length >= 3);
+    for (const id of claimedIds) assert.ok(eligibleIds.includes(id));
+
     // Ensure legacy row was not retroactively queued or claimed
     const [legacyClaims] = await pool.execute(
         'SELECT o.id FROM contact_email_outbox o JOIN contact_submissions s ON s.id = o.submission_id WHERE s.email = ?',

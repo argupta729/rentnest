@@ -5,6 +5,7 @@ module.exports = mysql.createPool({
     ...database,
     connectionLimit: 10,
     queueLimit: 30,
-    connectTimeout: 5000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
     multipleStatements: false,
 });

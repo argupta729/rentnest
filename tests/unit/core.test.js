@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const { test } = require('node:test');
 
-const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../../backend/src/utils/pagination');
+const { positiveId, pageNumber, pageResult, pageOffset, perPage, boundedInt, limitOffset } = require('../../backend/src/utils/pagination');
 const validateContact = require('../../backend/src/validators/contactValidation');
 const { escapeHtml, stripHeaderControls, classifyMailError } = require('../../backend/src/services/mailService');
 const { keyPattern, createS3Storage } = require('../../backend/src/services/imageStorage');
@@ -20,6 +22,54 @@ test('pagination helpers enforce positive integer and upper page bounds', () => 
     assert.equal(pageOffset(1), 0);
     assert.equal(pageOffset(3), 24);
     assert.deepEqual(pageResult(['a'], 13, 2), { data: ['a'], total: 13, page: 2, perPage: 12 });
+    assert.equal(boundedInt(1, 1, 25), 1);
+    assert.equal(boundedInt(25, 1, 25), 25);
+    assert.equal(limitOffset(12, 0), 'LIMIT 12 OFFSET 0');
+    assert.equal(limitOffset(1000, 120000), 'LIMIT 1000 OFFSET 120000');
+    for (const bad of [0, -1, 1.5, 26, '1', '1; DROP TABLE users', NaN, Infinity, null, undefined, [1], true]) {
+        assert.throws(() => boundedInt(bad, 1, 25), RangeError);
+    }
+    assert.throws(() => limitOffset(12, -1), RangeError);
+    assert.throws(() => limitOffset(12, 120001), RangeError);
+});
+
+test('DB_CONNECT_TIMEOUT_MS validates bounded serverless connection timeouts', () => {
+    const projectRoot = path.resolve(__dirname, '../..');
+    const loadEnv = overrides => spawnSync(process.execPath, [
+        '-e',
+        "const { database } = require('./backend/src/config/env'); console.log(database.connectTimeout);",
+    ], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            NODE_ENV: 'test',
+            APP_ORIGIN: 'http://127.0.0.1:5174',
+            JWT_SECRET: 'unit-test-secret-with-at-least-32-bytes',
+            DB_HOST: '127.0.0.1',
+            DB_USER: 'rentnest_app',
+            DB_PASSWORD: 'test-password',
+            DB_NAME: 'rentnest_test',
+            DB_TLS: 'false',
+            ...overrides,
+        },
+    });
+
+    const def = loadEnv({ DB_CONNECT_TIMEOUT_MS: '' });
+    assert.equal(def.status, 0);
+    assert.equal(def.stdout.trim(), '15000');
+
+    for (const valid of ['1000', '30000']) {
+        const res = loadEnv({ DB_CONNECT_TIMEOUT_MS: valid });
+        assert.equal(res.status, 0);
+        assert.equal(res.stdout.trim(), valid);
+    }
+
+    for (const invalid of ['999', '30001', 'abc', '1.5', '-100']) {
+        const res = loadEnv({ DB_CONNECT_TIMEOUT_MS: invalid });
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /DB_CONNECT_TIMEOUT_MS must be an integer between 1000 and 30000/);
+    }
 });
 
 test('contact validator enforces exact field boundaries and control-character protection', () => {

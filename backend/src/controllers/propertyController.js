@@ -5,7 +5,7 @@ const { maxImages, maxBytes, legacyOrigin } = require('../config/imageConfig');
 const { enabled: imagesEnabled } = require('../services/imageStorage');
 const pool = require('../config/db');
 const transaction = require('../services/transaction');
-const { positiveId, pageNumber, pageResult, pageOffset, perPage } = require('../utils/pagination');
+const { positiveId, pageNumber, pageResult, pageOffset, perPage, limitOffset } = require('../utils/pagination');
 
 const types = ['Apartment', 'House', 'Studio', 'Villa'];
 const furnishings = ['Furnished', 'Semi-furnished', 'Unfurnished'];
@@ -61,15 +61,17 @@ function listing(body, defaultPublication) {
 
 async function writeFeatures(connection, propertyId, input) {
     if (input.furnishing === undefined && input.amenities === undefined) return;
+    const hasFurnishing = input.furnishing !== undefined;
+    const hasAmenities = input.amenities !== undefined;
     const furnishing = input.furnishing ?? null;
     const amenitiesJson = JSON.stringify(input.amenities ?? []);
     await connection.execute(`
         INSERT INTO property_features (property_id, furnishing, amenities)
-        VALUES (?, ?, ?) AS incoming
+        VALUES (?, ?, ?)
         ON DUPLICATE KEY UPDATE
-            furnishing = IF(?, incoming.furnishing, property_features.furnishing),
-            amenities = IF(?, incoming.amenities, property_features.amenities)
-    `, [propertyId, furnishing, amenitiesJson, input.furnishing !== undefined, input.amenities !== undefined]);
+            furnishing = IF(?, ?, property_features.furnishing),
+            amenities = IF(?, ?, property_features.amenities)
+    `, [propertyId, furnishing, amenitiesJson, hasFurnishing, furnishing, hasAmenities, amenitiesJson]);
 }
 
 function formatProperty(property) {
@@ -141,8 +143,8 @@ exports.getAllProperties = async (req, res) => {
     const from = ' FROM properties p ' + joinFeatures + ' WHERE ' + predicate;
     const [[{ total }]] = await pool.execute('SELECT COUNT(*) AS total' + from, values);
     const [properties] = await pool.execute(
-        'SELECT ' + columns + from + ' ORDER BY ' + order + ' LIMIT ? OFFSET ?',
-        [...values, perPage, pageOffset(page)]
+        'SELECT ' + columns + from + ' ORDER BY ' + order + ' ' + limitOffset(perPage, pageOffset(page)),
+        values
     );
     res.json({ success: true, count: properties.length, ...pageResult(properties.map(formatProperty), total, page) });
 };
@@ -173,8 +175,8 @@ exports.mine = async (req, res) => {
     `, [ownerId]);
     const [properties] = await pool.execute(
         'SELECT ' + columns + ', p.published FROM properties p ' + joinFeatures +
-        ' WHERE p.owner_id = ? ORDER BY p.id DESC LIMIT ? OFFSET ?',
-        [ownerId, perPage, pageOffset(page)]
+        ' WHERE p.owner_id = ? ORDER BY p.id DESC ' + limitOffset(perPage, pageOffset(page)),
+        [ownerId]
     );
     res.json({ ...pageResult(properties.map(formatProperty), total, page),
         stats: { total, published: Number(published), awaitingReply } });
@@ -249,8 +251,8 @@ exports.saved = async (req, res) => {
         ' WHERE s.user_id = ? AND p.published = TRUE';
     const [[{ total }]] = await pool.execute('SELECT COUNT(*) AS total' + from, [req.user.id]);
     const [properties] = await pool.execute(
-        'SELECT ' + columns + from + ' ORDER BY s.created_at DESC, p.id DESC LIMIT ? OFFSET ?',
-        [req.user.id, perPage, pageOffset(page)]
+        'SELECT ' + columns + from + ' ORDER BY s.created_at DESC, p.id DESC ' + limitOffset(perPage, pageOffset(page)),
+        [req.user.id]
     );
     res.json(pageResult(properties.map(formatProperty), total, page));
 };
