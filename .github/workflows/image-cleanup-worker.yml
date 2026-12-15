@@ -1,0 +1,60 @@
+name: Production image cleanup worker
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-image-cleanup
+  cancel-in-progress: false
+
+jobs:
+  clean-images:
+    if: github.repository == 'argupta729/rentnest' && github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NODE_ENV: production
+      APP_ORIGIN: https://rentnest-myhc.onrender.com
+      JWT_SECRET: ${{ secrets.WORKER_JWT_SECRET }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PORT: '4000'
+      DB_NAME: rentnest_db
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_TLS: 'true'
+      DB_CONNECT_TIMEOUT_MS: '15000'
+      REGISTRATION_ENABLED: 'false'
+      CONTACT_ENABLED: 'false'
+      IMAGE_UPLOAD_ENABLED: 'false'
+      MAINTENANCE_MODE: 'false'
+      IMAGE_STORAGE_DRIVER: s3
+      IMAGE_S3_ENDPOINT: ${{ secrets.IMAGE_S3_ENDPOINT }}
+      IMAGE_S3_BUCKET: rentnest-photos
+      IMAGE_S3_REGION: ap-northeast-1
+      IMAGE_S3_ACCESS_KEY_ID: ${{ secrets.IMAGE_S3_ACCESS_KEY_ID }}
+      IMAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.IMAGE_S3_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Verify required secrets are configured
+        run: |
+          for key in JWT_SECRET DB_HOST DB_USER DB_PASSWORD IMAGE_S3_ENDPOINT IMAGE_S3_ACCESS_KEY_ID IMAGE_S3_SECRET_ACCESS_KEY; do
+            if [ -z "${!key}" ]; then
+              echo "::error::Missing required GitHub Actions secret for ${key}."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install runtime dependencies
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Clean expired orphaned property images
+        run: npm run images:clean
