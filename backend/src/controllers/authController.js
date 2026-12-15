@@ -11,8 +11,10 @@ const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString('hex'), workF
 function credentials(body) {
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
-        !password || Buffer.byteLength(password) > 72) return null;
+    if (!email || email.length > 254 || /[\x00-\x1f\x7f]/.test(email) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || Buffer.byteLength(password) > 72) {
+        return null;
+    }
     return { email, password };
 }
 

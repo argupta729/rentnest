@@ -107,10 +107,16 @@ app.use('/api', (req, res) => res.status(404).json({
 
 if (production) {
     const directory = path.join(projectRoot, 'frontend', 'dist');
-    app.use(express.static(directory, { dotfiles: 'ignore', index: 'index.html' }));
+    app.use(express.static(directory, {
+        dotfiles: 'ignore',
+        index: 'index.html',
+        setHeaders(res, filePath) {
+            if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+        },
+    }));
     app.get('/{*path}', (req, res, next) => {
         if (!req.accepts('html') || path.extname(req.path)) return next();
-        res.sendFile(path.join(directory, 'index.html'));
+        res.set('Cache-Control', 'no-cache').sendFile(path.join(directory, 'index.html'));
     });
 } else {
     app.get('/', (_req, res) => res.json({ message: 'RentNest API' }));
