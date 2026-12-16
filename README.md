@@ -43,7 +43,7 @@ flowchart LR
     Render -->|"Server-side verification"| Turnstile
     Session -->|"Parameterized SQL + quotas"| DB
     Render -->|"SigV4 private GET/PUT"| Photos
-    MailWorker -->|"PK CAS lock_token"| DB
+    MailWorker -->|"PK + eligibility CAS -> lock_token"| DB
     MailWorker -->|"HTML + plain-text"| Brevo
     CleanWorker -->|"Expired keys + SigV4 DELETE"| Photos
     CleanWorker -->|"Quota + cleanup records"| DB
@@ -196,8 +196,8 @@ npm run support -- resolve 123        # Mark an open submission as resolved
 ## Deployment and free-tier limitations
 
 - **Render Web Service**: Build with `npm ci --include=dev --ignore-scripts && npm run build` (`vite` is a frontend devDependency needed even when `NODE_ENV=production`) and start with `npm start`. Free Render instances spin down after inactivity, causing cold-start latency on the first request and resetting per-process `express-rate-limit` counters; persistent `resource_quotas` and queued mail/cleanup state remain in `rentnest_db`.
-- **Database**: Hosted on TiDB Cloud Starter (`v8.5.3-serverless`, AWS Singapore) with a `$0` monthly spending limit, TLS 1.3 verification, and separate migrator, least-privilege runtime, and support operator accounts. `SET GLOBAL tidb_enable_check_constraint = ON` is enabled before migrations.
-- **Scheduled workers**: [`.github/workflows/mail-worker.yml`](.github/workflows/mail-worker.yml) (~15 minutes) and [`.github/workflows/image-cleanup-worker.yml`](.github/workflows/image-cleanup-worker.yml) (~6 hours) provide zero-cost background execution on `master` using standard public-repo `ubuntu-latest` runners once GitHub Actions secrets are configured and the repository variable `PRODUCTION_WORKERS_ENABLED` is explicitly set to `true`. GitHub Actions `cron` triggers can experience queue delays and pause automatically after 60 days of repository inactivity.
+- **Database**: Hosted on TiDB Cloud Starter (`v8.5.3-serverless`, AWS Singapore) with a `$0` monthly spending limit, TLS 1.3 verification, and separate migrator, least-privilege web runtime, support operator, mail worker, and image cleanup worker accounts. `SET GLOBAL tidb_enable_check_constraint = ON` is enabled before migrations.
+- **Scheduled workers**: [`.github/workflows/mail-worker.yml`](.github/workflows/mail-worker.yml) (~15 minutes) and [`.github/workflows/image-cleanup-worker.yml`](.github/workflows/image-cleanup-worker.yml) (~6 hours) provide zero-cost background execution on `master` using standard public-repo `ubuntu-latest` runners and dedicated worker database accounts over verified TLS once GitHub Actions secrets (including matching `IMAGE_S3_*` bucket/region/endpoint settings) are configured and `PRODUCTION_WORKERS_ENABLED` is explicitly set to `true`. Forks or private-only databases must adapt the repository/port/host settings or use a private scheduler. GitHub Actions `cron` triggers can experience queue delays and pause automatically after 60 days of repository inactivity.
 - **Billing protection**: Application quotas cap RentNest operations (up to 30 email attempts/day, 150 image deletes/day, 128 MiB managed storage), but application quotas are not universal provider billing caps. Keep provider-level spending limits or free-tier suspension controls verified independently for Render, TiDB, Brevo, Supabase, and Cloudflare.
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/OPERATIONS.md](docs/OPERATIONS.md), and [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) for detailed configuration steps and pre-release gates.

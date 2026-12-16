@@ -18,7 +18,9 @@ Migrations are stored in `database/migrations/` (`001` through `012`) and tracke
 ### Database permissions
 
 - Application runtime account (`DB_USER`): `SELECT, INSERT` on `contact_submissions` and `SELECT, INSERT, UPDATE` on `contact_email_outbox`.
-- Support operator account (`CONTACT_OPERATOR_DB_USER`): distinct MySQL account with `SELECT, UPDATE` on `contact_submissions` and `contact_email_outbox`. Never share credentials with `DB_USER`.
+- Support operator account (`CONTACT_OPERATOR_DB_USER`): distinct MySQL/TiDB account with `SELECT, UPDATE` on `contact_submissions` and `contact_email_outbox`. Never share credentials with `DB_USER`.
+- Mail worker account (`MAIL_DB_USER`): distinct MySQL/TiDB account with `SELECT` on `contact_submissions`, `SELECT, UPDATE` on `contact_email_outbox`, and `SELECT, INSERT, UPDATE` on `resource_quotas` (zero access to `users`, `sessions`, `properties`, `inquiries`, or images).
+- Image cleanup worker account (`IMAGE_DB_USER`): distinct MySQL/TiDB account with `SELECT` on `property_images`, `SELECT, DELETE` on `property_image_cleanup` and `managed_image_objects`, and `SELECT, INSERT, UPDATE` on `resource_quotas` (zero access to `users`, `sessions`, `contact_submissions`, or `properties`).
 
 ### Support operator CLI
 
@@ -46,14 +48,14 @@ Schedule the outbox worker to process new submissions and due retries. The publi
 npm run mail:process
 ```
 
-The worker prints a sanitized JSON summary. It claims eligible rows atomically via primary-key compare-and-swap with a unique `lock_token` (compatible with both MySQL 8.4 and TiDB Cloud Starter) and records `DELIVERY_STARTED` before network I/O. Each attempted delivery or retry consumes one application-wide UTC-day reservation. Automatic retries stop if a send may already have been accepted (`DELIVERY_AMBIGUOUS`), while a stale claim that never started delivery can be reclaimed. Run one scheduled worker at a time to minimize database contention.
+The worker prints a sanitized JSON summary. For each candidate ID matching the eligibility predicate (`pending` due or stale unstarted `processing`, below `max_attempts`), it performs an atomic single-row `UPDATE` matching `id` and that eligibility predicate to assign `status = 'processing'` and a unique `lock_token`, then fences subsequent delivery-start, retry, and completion updates with `lock_token` (`WHERE id = ? AND lock_token = ?`). Each attempted delivery or retry consumes one application-wide UTC-day reservation before network I/O. Automatic retries stop if a send may already have been accepted (`DELIVERY_AMBIGUOUS`), while a stale claim that never started delivery can be reclaimed. Run one scheduled worker at a time to minimize database contention.
 
 ### Scheduled GitHub Actions workers
 
-For free-tier deployments without platform cron jobs, two least-privilege GitHub Actions workflows run from the default branch (`master`) with `concurrency` (`cancel-in-progress: false`), `timeout-minutes: 5`, and `npm ci --omit=dev --ignore-scripts`. Both workflows remain disabled by an explicit repository variable guard (`vars.PRODUCTION_WORKERS_ENABLED == 'true'`) until all 10 repository secrets are configured and production execution is intentionally enabled:
+For free-tier deployments without platform cron jobs, two least-privilege GitHub Actions workflows run from the default branch (`master`) with `concurrency` (`cancel-in-progress: false`), `timeout-minutes: 5`, and `npm ci --omit=dev --ignore-scripts`. Both workflows remain disabled by repository guards (`github.repository == 'argupta729/rentnest'`, `refs/heads/master`, and `vars.PRODUCTION_WORKERS_ENABLED == 'true'`) until repository secrets are configured and production execution is intentionally enabled. They hardcode `DB_PORT: '4000'`, `DB_NAME: rentnest_db`, and `APP_ORIGIN: https://rentnest-myhc.onrender.com`, and require `DB_HOST` to be reachable from GitHub-hosted runners over verified TLS (`DB_TLS=true`); forks, different database ports/names, or private-VPC-only databases must adapt the workflow settings or use an internal/private scheduler:
 
-- `.github/workflows/mail-worker.yml`: runs `npm run mail:process` every ~15 minutes (`*/15 * * * *`) and via manual `workflow_dispatch`. Requires repository secrets `WORKER_JWT_SECRET` (an isolated 32+ byte worker secret separate from Render's session `JWT_SECRET`), `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `BREVO_API_KEY`, `CONTACT_RECIPIENT_EMAIL`, and `MAIL_FROM`.
-- `.github/workflows/image-cleanup-worker.yml`: runs `npm run images:clean` every ~6 hours (`0 */6 * * *`) and via manual `workflow_dispatch`. Requires `WORKER_JWT_SECRET`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `IMAGE_S3_ENDPOINT`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY` (`IMAGE_S3_BUCKET=rentnest-photos`, `IMAGE_S3_REGION=ap-northeast-1`).
+- `.github/workflows/mail-worker.yml`: runs `npm run mail:process` every ~15 minutes (`*/15 * * * *`) and via manual `workflow_dispatch`. Requires repository secrets `WORKER_JWT_SECRET` (an isolated 32+ byte worker secret separate from Render's session `JWT_SECRET`), `DB_HOST`, `MAIL_DB_USER`, `MAIL_DB_PASSWORD`, `BREVO_API_KEY`, `CONTACT_RECIPIENT_EMAIL`, and `MAIL_FROM`.
+- `.github/workflows/image-cleanup-worker.yml`: runs `npm run images:clean` every ~6 hours (`0 */6 * * *`) and via manual `workflow_dispatch`. Requires `WORKER_JWT_SECRET`, `DB_HOST`, `IMAGE_DB_USER`, `IMAGE_DB_PASSWORD`, `IMAGE_S3_ENDPOINT`, `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_ACCESS_KEY_ID`, and `IMAGE_S3_SECRET_ACCESS_KEY` (the S3 endpoint, bucket, and region secrets must match the deployed Render application so cleanup cannot target a different bucket).
 
 GitHub Actions `cron` triggers are subject to queue jitter/delays and automatically pause after 60 days of repository inactivity; use `workflow_dispatch` (after enabling `PRODUCTION_WORKERS_ENABLED=true`) or private operator runs if immediate processing is needed.
 
