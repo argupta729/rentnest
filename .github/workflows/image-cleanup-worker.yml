@@ -1,8 +1,6 @@
 name: Production image cleanup worker
 
 on:
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,7 @@ jobs:
       github.repository == 'argupta729/rentnest' &&
       github.ref == 'refs/heads/master' &&
       vars.PRODUCTION_WORKERS_ENABLED == 'true' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
