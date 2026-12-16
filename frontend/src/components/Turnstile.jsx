@@ -51,7 +51,7 @@ export default function Turnstile({ siteKey, action, onToken }) {
     return () => { active = false; if (widget !== undefined) client.remove(widget) }
   }, [siteKey, action, onToken, attempt])
 
-  return <div className="stack-form" aria-label="Spam prevention">
+  return <div className="stack-form" role="group" aria-label="Spam prevention">
     <div ref={container} />
     {state === 'loading' && <p role="status">Loading verification…</p>}
     {state === 'failed' && <div>

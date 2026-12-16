@@ -1,16 +1,16 @@
 # RentNest release checklist
 
-The verified master baseline is `b91cfe0`. The five professional-release commits end at `67542ef`. Keep previous release refs and recovery branches. Never commit database backups, credentials, browser state or generated assets.
+The verified master baseline prior to final operations automation is `5581158`. Keep previous release refs and recovery branches. Never commit database backups, credentials, browser state or generated assets.
 
 ## Independent local checks
 
 - Compare outgoing authorship and verify the referenced original contributors and lead developer in the README.
-- Install with `npm ci --ignore-scripts`, then run `npm run lint`, `npm run build`, `npm test`, `npm run test:e2e`, and `npm audit --audit-level=moderate`.
+- Install with `npm ci --include=dev --ignore-scripts` (required in production build environments where `NODE_ENV=production` skips Vite otherwise), then run `npm run lint`, `npm run build`, `npm test`, `npm run test:e2e`, and `npm audit --audit-level=moderate`.
 - Check the root `npm run dev` command, the static production bundle and same-origin HTTPS, including authenticated browser network responses, console messages, accessibility, session cookies and browser storage.
-- Compare fresh MySQL initialization and an isolated synthetic upgrade from migration 010 through 012. Validate Compose separately and confirm GitHub Actions syntax before publication.
+- Compare fresh MySQL/TiDB initialization and isolated synthetic upgrades across all 12 migrations (`001`–`012`). Validate Compose separately and run `actionlint` on GitHub Actions workflows before publication.
 - Scan the release tree and outgoing commits using redacted Gitleaks. Verify the configured support mailbox against commit snapshots, built assets and public responses without emitting its value.
 
-The local audit passed 44 integration tests and 10 Chromium tests, including desktop and mobile axe checks. The isolated MySQL 8.4 run verified 12 fresh migrations, a record-preserving upgrade from migration 010, HTTPS readiness with a matching MySQL DNS certificate and a sanitized 503 when trust verification failed. Compose configuration and GitHub Actions syntax passed local validation. Docker Engine was unavailable. Provider checks used mocks or local fixtures, so live Turnstile, mail, object storage and hosted CI remain release gates.
+The test suite passes 50 unit/integration tests on MySQL 8.4 and 10 Chromium/axe E2E tests, plus verified TiDB Cloud Starter `v8.5.3-serverless` staging checks (`rentnest_staging`) with `tidb_enable_check_constraint = ON`. Live non-destructive verification against `https://rentnest-myhc.onrender.com` confirmed `/api/ready`, `/api/health`, `/api/public-config`, security headers, dotfile protection, zero console/page/server errors, zero source maps, and zero overflow across desktop and mobile. Live Turnstile, Brevo `mail:process`, and Supabase `images:clean` worker execution remain governed by explicit authorization and GitHub Actions secret configuration.
 
 ## Before any public deployment
 
