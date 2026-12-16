@@ -1,0 +1,117 @@
+name: Non-destructive worker connectivity check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-connectivity-check
+  cancel-in-progress: false
+
+jobs:
+  check-connectivity:
+    if: github.repository == 'argupta729/rentnest' && github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install runtime dependencies
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Verify TiDB TLS 1.3 and Supabase S3 read-only access
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          MAIL_DB_USER: ${{ secrets.MAIL_DB_USER }}
+          MAIL_DB_PASSWORD: ${{ secrets.MAIL_DB_PASSWORD }}
+          IMAGE_DB_USER: ${{ secrets.IMAGE_DB_USER }}
+          IMAGE_DB_PASSWORD: ${{ secrets.IMAGE_DB_PASSWORD }}
+          IMAGE_S3_ENDPOINT: ${{ secrets.IMAGE_S3_ENDPOINT }}
+          IMAGE_S3_BUCKET: ${{ secrets.IMAGE_S3_BUCKET }}
+          IMAGE_S3_REGION: ${{ secrets.IMAGE_S3_REGION }}
+          IMAGE_S3_ACCESS_KEY_ID: ${{ secrets.IMAGE_S3_ACCESS_KEY_ID }}
+          IMAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.IMAGE_S3_SECRET_ACCESS_KEY }}
+        run: |
+          node <<'EOF'
+          const assert = require('node:assert/strict');
+          const mysql = require('mysql2/promise');
+          const { AwsClient } = require('aws4fetch');
+          const { createS3Storage } = require('./backend/src/services/imageStorage');
+
+          (async () => {
+            for (const key of [
+              'DB_HOST', 'MAIL_DB_USER', 'MAIL_DB_PASSWORD', 'IMAGE_DB_USER', 'IMAGE_DB_PASSWORD',
+              'IMAGE_S3_ENDPOINT', 'IMAGE_S3_BUCKET', 'IMAGE_S3_REGION', 'IMAGE_S3_ACCESS_KEY_ID', 'IMAGE_S3_SECRET_ACCESS_KEY',
+            ]) {
+              assert.ok(process.env[key], 'Missing required secret: ' + key);
+            }
+
+            for (const [label, user, password, sql] of [
+              ['mail_worker_db', process.env.MAIL_DB_USER, process.env.MAIL_DB_PASSWORD, "SELECT COUNT(*) AS cnt FROM contact_email_outbox WHERE status = 'pending'"],
+              ['image_worker_db', process.env.IMAGE_DB_USER, process.env.IMAGE_DB_PASSWORD, 'SELECT COUNT(*) AS cnt FROM property_image_cleanup'],
+            ]) {
+              const conn = await mysql.createConnection({
+                host: process.env.DB_HOST,
+                port: 4000,
+                user,
+                password,
+                database: 'rentnest_db',
+                ssl: { rejectUnauthorized: true, verifyIdentity: true },
+                connectTimeout: 15000,
+              });
+              try {
+                const [[ver]] = await conn.query("SHOW STATUS LIKE 'Ssl_version'");
+                const [[cipher]] = await conn.query("SHOW STATUS LIKE 'Ssl_cipher'");
+                const [[row]] = await conn.execute(sql);
+                assert.equal(ver?.Value, 'TLSv1.3');
+                console.log(JSON.stringify({ check: label, ok: true, tlsVersion: ver.Value, tlsCipher: cipher?.Value, rowCount: Number(row.cnt) }));
+              } finally {
+                await conn.end();
+              }
+            }
+
+            const s3 = createS3Storage({
+              endpointValue: process.env.IMAGE_S3_ENDPOINT,
+              bucket: process.env.IMAGE_S3_BUCKET,
+              region: process.env.IMAGE_S3_REGION,
+              accessKeyId: process.env.IMAGE_S3_ACCESS_KEY_ID,
+              secretAccessKey: process.env.IMAGE_S3_SECRET_ACCESS_KEY,
+            });
+
+            // Authenticated ListObjectsV2 (max-keys=1) distinguishes 200 OK bucket access from 404 NoSuchBucket or 403 auth failure.
+            const endpoint = new URL(process.env.IMAGE_S3_ENDPOINT);
+            const basePath = endpoint.pathname === '/' ? '' : endpoint.pathname.replace(/\/+$/, '');
+            const listUrl = new URL(endpoint.origin);
+            listUrl.pathname = `${basePath}/${process.env.IMAGE_S3_BUCKET}`;
+            listUrl.search = 'list-type=2&max-keys=1';
+            const client = new AwsClient({
+              accessKeyId: process.env.IMAGE_S3_ACCESS_KEY_ID,
+              secretAccessKey: process.env.IMAGE_S3_SECRET_ACCESS_KEY,
+              region: process.env.IMAGE_S3_REGION,
+              service: 's3',
+              retries: 0,
+            });
+            const signed = await client.sign(listUrl, { method: 'GET' });
+            const listRes = await fetch(signed.url, {
+              method: signed.method,
+              headers: signed.headers,
+              redirect: 'error',
+              signal: AbortSignal.timeout(10000),
+            });
+            await listRes.body?.cancel();
+            assert.equal(listRes.status, 200, 'S3 ListObjectsV2 failed with HTTP ' + listRes.status);
+
+            const missingRead = await s3.read('00000000-0000-4000-8000-000000000000.webp', 1024);
+            assert.equal(missingRead, null);
+            console.log(JSON.stringify({ check: 's3_bucket_auth', ok: true, listStatus: listRes.status, missingKeyReadNull: true }));
+          })().catch(err => {
+            console.error(JSON.stringify({ ok: false, error: err.code || err.message || 'CHECK_FAILED' }));
+            process.exit(1);
+          });
+          EOF
